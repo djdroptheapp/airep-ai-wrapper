@@ -1,0 +1,19 @@
+{
+  "name": "nano-gpt-wrapper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @airep/api",
+    "dev": "npm run dev --workspace @airep/api",
+    "db:migrate": "node scripts/migrate.js",
+    "test": "npm run test --workspace @airep/api",
+    "test:run": "npm run test:run --workspace @airep/api",
+    "mobile:typecheck": "npm run typecheck --workspace @airep/mobile",
+    "mobile:test:run": "npm run test:run --workspace @airep/mobile"
+  }
+}

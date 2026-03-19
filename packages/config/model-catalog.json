@@ -1,0 +1,20 @@
+{
+  "defaultModelId": "nano-basic",
+  "fallbackModelId": "nano-basic",
+  "models": [
+    {
+      "id": "nano-basic",
+      "label": "Nano Basic",
+      "supportsStream": true,
+      "tier": "default",
+      "availability": "active"
+    },
+    {
+      "id": "nano-plus",
+      "label": "Nano Plus",
+      "supportsStream": true,
+      "tier": "premium",
+      "availability": "active"
+    }
+  ]
+}

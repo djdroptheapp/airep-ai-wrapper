@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "艾瑞普 AI Wrapper",
+    "slug": "airep-ai-wrapper",
+    "scheme": "airep",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "android": {
+      "package": "com.airep.wrapper"
+    },
+    "ios": {
+      "bundleIdentifier": "com.airep.wrapper"
+    }
+  }
+}
