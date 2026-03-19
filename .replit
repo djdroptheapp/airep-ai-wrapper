@@ -1,0 +1,20 @@
+modules = ["nodejs-20"]
+[agent]
+expertMode = true
+
+[nix]
+channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+PORT = "5000"
+NODE_ENV = "development"
+APP_BASE_URL = "http://localhost:5000"
+DEFAULT_MODEL_ID = "nano-basic"
+DEFAULT_FALLBACK_MODEL_ID = "nano-basic"
+DEFAULT_MONTHLY_COST_BUDGET_USD = "10"
+SOFT_CAP_PERCENT = "60"
+DOWNGRADE_CAP_PERCENT = "85"
+HARD_CAP_PERCENT = "100"
+VERSION = "0.1.0"
