@@ -5,12 +5,14 @@ import { projectRevenueCatWebhook } from "./services/billing.js";
 import { signSessionToken, verifySessionToken } from "./services/auth.js";
 import { getUsageState } from "./services/cost-control.js";
 import { createRuntimeDeps } from "./runtime.js";
+import { DEFAULT_PRICING_SNAPSHOTS, computeUsdCost } from "./config/pricing.js";
 import type {
   AppDeps,
   AppEnv,
   Conversation,
   Entitlement,
   Message,
+  PricingSnapshot,
   UsageEvent,
   User
 } from "./types.js";
@@ -297,6 +299,41 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       messages: parsed.data.messages
     });
 
+    // Resolve pricing snapshot — seed defaults if missing or all-zero
+    let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
+    const hasZeroPrices =
+      !pricingSnapshot ||
+      (Number(pricingSnapshot.input_cost_per_1m) === 0 &&
+        Number(pricingSnapshot.output_cost_per_1m) === 0);
+
+    if (hasZeroPrices) {
+      const defaults = DEFAULT_PRICING_SNAPSHOTS[modelId];
+      const seeded: PricingSnapshot = defaults
+        ? { ...defaults, fetched_at: deps.now().toISOString() }
+        : {
+            id: `price_${modelId}`,
+            provider: "nanogpt",
+            model_id: modelId,
+            input_cost_per_1m: 0.15,
+            output_cost_per_1m: 0.60,
+            reasoning_cost_per_1m: 0,
+            effective_from: deps.now().toISOString(),
+            effective_to: null,
+            fetched_at: deps.now().toISOString()
+          };
+      await deps.repositories.modelPricingSnapshots.upsert(seeded);
+      pricingSnapshot = seeded;
+    }
+
+    // NanoGPT bills in XNO — cost fields are always 0 in USD.
+    // Fall back to token-based USD estimation using the pricing snapshot.
+    const providerCostUsd = providerResult.actualCostUsd;
+    const hasProviderCost = providerCostUsd > 0;
+    const estimatedCostUsd = hasProviderCost
+      ? providerResult.estimatedCostUsd
+      : computeUsdCost(providerResult.promptTokens, providerResult.completionTokens, pricingSnapshot);
+    const actualCostUsd = hasProviderCost ? providerCostUsd : estimatedCostUsd;
+
     const usageEvent: UsageEvent = {
       request_id: idempotencyKey,
       user_id: user.id,
@@ -305,36 +342,20 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       status: "success",
       prompt_tokens: providerResult.promptTokens,
       completion_tokens: providerResult.completionTokens,
-      estimated_cost_usd: providerResult.estimatedCostUsd,
-      actual_cost_usd: providerResult.actualCostUsd,
+      estimated_cost_usd: estimatedCostUsd,
+      actual_cost_usd: actualCostUsd,
       cap_state: usageState.cap_state,
       error_code: null,
       created_at: deps.now().toISOString()
     };
     await deps.repositories.usageEvents.upsert(usageEvent);
 
-    let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
-    if (!pricingSnapshot) {
-      pricingSnapshot = {
-        id: `price_${modelId}`,
-        provider: "stub",
-        model_id: modelId,
-        input_cost_per_1m: 0,
-        output_cost_per_1m: 0,
-        reasoning_cost_per_1m: 0,
-        effective_from: deps.now().toISOString(),
-        effective_to: null,
-        fetched_at: deps.now().toISOString()
-      };
-      await deps.repositories.modelPricingSnapshots.upsert(pricingSnapshot);
-    }
-
     await deps.repositories.costLedger.insert({
       usage_event_id: idempotencyKey,
       pricing_snapshot_id: pricingSnapshot.id,
-      cogs_usd: providerResult.actualCostUsd,
+      cogs_usd: actualCostUsd,
       billable: true,
-      reason: "chat_completion",
+      reason: hasProviderCost ? "chat_completion" : "chat_completion_token_estimate",
       currency: "USD",
       created_at: deps.now().toISOString()
     });
@@ -375,8 +396,8 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     res.write(`event: usage\n`);
     res.write(
       `data: ${JSON.stringify({
-        actual_cost_usd: providerResult.actualCostUsd,
-        estimated_cost_usd: providerResult.estimatedCostUsd,
+        actual_cost_usd: actualCostUsd,
+        estimated_cost_usd: estimatedCostUsd,
         model_id: modelId
       })}\n\n`
     );
