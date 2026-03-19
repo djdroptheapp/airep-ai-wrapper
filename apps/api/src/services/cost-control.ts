@@ -14,7 +14,7 @@ export function getUsageState(
   nowIso: string
 ): UsageState {
   const estimated_cost_usd = Number(
-    usageEvents.reduce((sum, event) => sum + event.actual_cost_usd, 0).toFixed(2)
+    usageEvents.reduce((sum, event) => sum + Number(event.actual_cost_usd), 0).toFixed(2)
   );
   const usage_percent = percentOfBudget(
     estimated_cost_usd,

@@ -1,5 +1,7 @@
 import type {
   AppRepositories,
+  Conversation,
+  ConversationsRepository,
   CostLedgerEntry,
   Entitlement,
   InMemoryStore,
@@ -110,10 +112,19 @@ function createModelPricingSnapshotsRepository(
   };
 }
 
+function createConversationsRepository(store: InMemoryStore): ConversationsRepository {
+  return {
+    async upsert(conversation: Conversation) {
+      store.conversations.set(conversation.id, conversation);
+    }
+  };
+}
+
 export function createInMemoryRepositories(store: InMemoryStore): AppRepositories {
   return {
     users: createUsersRepository(store),
     entitlements: createEntitlementsRepository(store),
+    conversations: createConversationsRepository(store),
     usageEvents: createUsageEventsRepository(store),
     revenuecatWebhookEvents: createRevenueCatWebhookEventsRepository(store),
     costLedger: createCostLedgerRepository(store),

@@ -201,9 +201,14 @@ export interface ModelPricingSnapshotsRepository {
   upsert(snapshot: PricingSnapshot): Promise<void>;
 }
 
+export interface ConversationsRepository {
+  upsert(conversation: Conversation): Promise<void>;
+}
+
 export interface AppRepositories {
   users: UsersRepository;
   entitlements: EntitlementsRepository;
+  conversations: ConversationsRepository;
   usageEvents: UsageEventsRepository;
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;

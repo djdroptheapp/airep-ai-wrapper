@@ -1,6 +1,7 @@
 import type { DatabaseRepositories } from "@airep/db";
 import type {
   AppRepositories,
+  Conversation,
   Entitlement,
   RevenueCatEvent,
   UsageEvent,
@@ -74,6 +75,11 @@ export function adaptDatabaseRepositories(
       },
       upsert(entitlement) {
         return repositories.entitlements.upsert(entitlement);
+      }
+    },
+    conversations: {
+      upsert(conversation: Conversation) {
+        return repositories.conversations.upsert(conversation);
       }
     },
     usageEvents: {

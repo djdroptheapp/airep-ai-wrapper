@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type {
+  ConversationRow,
   CostLedgerRow,
   DatabaseRepositories,
   EntitlementRow,
@@ -109,6 +110,32 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             entitlement.synced_at,
             entitlement.rc_event_id,
             entitlement.cap_override
+          ]
+        );
+      }
+    },
+    conversations: {
+      async upsert(conversation: ConversationRow) {
+        await pool.query(
+          `
+            insert into conversations (
+              id, user_id, title, default_model_id, last_message_at, deleted_at
+            ) values (
+              $1, $2, $3, $4, $5, $6
+            )
+            on conflict (id) do update set
+              title = excluded.title,
+              default_model_id = excluded.default_model_id,
+              last_message_at = excluded.last_message_at,
+              deleted_at = excluded.deleted_at
+          `,
+          [
+            conversation.id,
+            conversation.user_id,
+            conversation.title,
+            conversation.default_model_id,
+            conversation.last_message_at,
+            conversation.deleted_at
           ]
         );
       }

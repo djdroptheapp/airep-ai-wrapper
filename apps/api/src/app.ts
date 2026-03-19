@@ -289,7 +289,7 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         last_message_at: deps.now().toISOString(),
         deleted_at: null
       };
-      deps.store.conversations.set(conversationId, conversation);
+      await deps.repositories.conversations.upsert(conversation);
     }
 
     const providerResult = await deps.provider.streamChat({
@@ -312,11 +312,26 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       created_at: deps.now().toISOString()
     };
     await deps.repositories.usageEvents.upsert(usageEvent);
+
+    let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
+    if (!pricingSnapshot) {
+      pricingSnapshot = {
+        id: `price_${modelId}`,
+        provider: "stub",
+        model_id: modelId,
+        input_cost_per_1m: 0,
+        output_cost_per_1m: 0,
+        reasoning_cost_per_1m: 0,
+        effective_from: deps.now().toISOString(),
+        effective_to: null,
+        fetched_at: deps.now().toISOString()
+      };
+      await deps.repositories.modelPricingSnapshots.upsert(pricingSnapshot);
+    }
+
     await deps.repositories.costLedger.insert({
       usage_event_id: idempotencyKey,
-      pricing_snapshot_id:
-        (await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId))?.id ??
-        `price_${modelId}`,
+      pricing_snapshot_id: pricingSnapshot.id,
       cogs_usd: providerResult.actualCostUsd,
       billable: true,
       reason: "chat_completion",
