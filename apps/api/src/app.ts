@@ -325,6 +325,10 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       pricingSnapshot = seeded;
     }
 
+    if (!pricingSnapshot) {
+      throw new Error(`No pricing snapshot available for model ${modelId}`);
+    }
+
     // NanoGPT bills in XNO — cost fields are always 0 in USD.
     // Fall back to token-based USD estimation using the pricing snapshot.
     const providerCostUsd = providerResult.actualCostUsd;

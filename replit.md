@@ -27,42 +27,55 @@ This is an **npm workspaces monorepo**:
 
 ## Development
 
-The API runs on **port 5000** using:
+The API runs on **port 5000** using the root dev script:
 ```
-npm run dev --workspace @airep/api
+npm run dev
 ```
 
-This uses `tsx watch` for hot-reloading.
+This builds `@airep/db` first (fast, ~1s), then starts `tsx watch` for hot-reloading in `apps/api`.
+
+## Build System
+
+The monorepo uses a two-step build:
+1. `npm run build --workspace @airep/db` — compiles `packages/db/src/*.ts` → `packages/db/dist/`
+2. `npm run build --workspace @airep/api` — compiles `apps/api/src/*.ts` → `apps/api/dist/src/`
+
+`@airep/db` package.json: `main: "dist/index.js"` (production), `types: "dist/index.d.ts"`
 
 ## Database
 
 - Replit PostgreSQL provisioned and connected via `DATABASE_URL`
 - Migrations live in `packages/db/migrations/`
 - Run migrations: `npm run db:migrate`
+- Migrations run automatically via `prestart` hook before each production start
 
-## Required Environment Variables
+## Required Secrets
 
-| Variable | Description |
-|----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string (set by Replit) |
-| `APP_JWT_SECRET` | Secret for signing JWT tokens |
-| `ADMIN_API_KEY` | Key for admin API endpoints |
-| `REVENUECAT_WEBHOOK_SECRET` | Secret for RevenueCat webhook verification |
-| `PORT` | Server port (set to 5000) |
-| `NODE_ENV` | Environment (development/production) |
-| `DEFAULT_MODEL_ID` | Default AI model (nano-basic) |
-| `DEFAULT_FALLBACK_MODEL_ID` | Fallback model (nano-basic) |
-| `DEFAULT_MONTHLY_COST_BUDGET_USD` | Monthly budget cap in USD (10) |
-| `SOFT_CAP_PERCENT` | Soft warning threshold (60%) |
-| `DOWNGRADE_CAP_PERCENT` | Model downgrade threshold (85%) |
-| `HARD_CAP_PERCENT` | Hard stop threshold (100%) |
+| Variable | Source | Description |
+|----------|--------|-------------|
+| `DATABASE_URL` | Auto (Replit) | PostgreSQL connection string |
+| `APP_JWT_SECRET` | Replit Secret | JWT signing secret |
+| `ADMIN_API_KEY` | Replit Secret | Admin endpoint authentication |
+| `NANOGPT_API_KEY` | Replit Secret | NanoGPT provider API key |
+| `NANOGPT_BASE_URL` | Replit Secret | NanoGPT API base URL |
+| `REVENUECAT_WEBHOOK_SECRET` | Replit Secret | RevenueCat webhook signature |
+
+## Environment Variables (non-secret)
+
+Set in `.replit` `[userenv.shared]`:
+- `PORT=5000`, `NODE_ENV=development`, `APP_BASE_URL`
+- `DEFAULT_MODEL_ID=nano-basic`, `DEFAULT_FALLBACK_MODEL_ID=nano-basic`
+- `DEFAULT_MONTHLY_COST_BUDGET_USD=10`
+- `SOFT_CAP_PERCENT=60`, `DOWNGRADE_CAP_PERCENT=85`, `HARD_CAP_PERCENT=100`
 
 ## Deployment
 
-- **Target**: Autoscale
-- **Build**: `npm run build` (compiles TypeScript)
-- **Run**: `npm run start --workspace @airep/api` (runs compiled JS)
-- The `prestart` hook runs database migrations automatically
+- **Target**: Reserved VM
+- **Build command**: `npm run build` (db → api, both TypeScript → JS)
+- **Run command**: `npm run start --workspace @airep/api`
+  - `prestart` hook runs `node ../../scripts/migrate.js` (safe, idempotent)
+  - `start` runs `node dist/src/server.js` (compiled JS, no tsx)
+- Production server entry: `apps/api/dist/src/server.js`
 
 ## Cap States
 
