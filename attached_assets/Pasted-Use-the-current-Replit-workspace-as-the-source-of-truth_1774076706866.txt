@@ -1,0 +1,102 @@
+Use the current Replit workspace as the source of truth.
+
+We are now implementing the Nexphere pivot.
+
+Product definition:
+- Nexphere is a ChatGPT-style AI chat product wrapped on top of NanoGPT
+- users can choose their preferred model
+- free users get 5 completed messages per month
+- free default and only free model is Kimi K2.5
+- use this NanoGPT model id as the implementation default:
+  kimi-k2.5:cloud
+- brainstorming is a chat mode, not a separate static form page
+- brainstorming should feel like an agent asking clarifying questions first, then helping structure ideas
+
+Important product rules:
+1. primary UI is chat
+2. do not keep the current static brainstorm form as the main experience
+3. keep the interface modern, minimal, premium
+4. use this visual direction:
+   - background: #1A1B26
+   - foreground: #FFFFE8
+   - accent: #3D59A1
+5. no generic purple AI styling
+6. Traditional Chinese UI by default
+
+Implementation direction:
+- use /chat as the primary web generation route
+- keep /brainstorm in place but do not use it for the main web UX
+- add mode support to /chat:
+  - chat
+  - brainstorm
+- in brainstorm mode, inject a backend-controlled system prompt
+- do not expose the system prompt to the client
+
+Critical backend requirements:
+1. extend POST /chat to support:
+   - mode: "chat" | "brainstorm"
+   - conversation_id
+2. enforce free-tier message quota:
+   - plan_id = "free"
+   - 5 successful messages per month
+   - count by successful usage_events rows in the current month
+3. new users should default to plan_id = "free"
+4. allowed models:
+   - free: ["kimi-k2.5:cloud"] exposed to UI as Kimi K2.5
+   - paid: ["kimi-k2.5:cloud", "nano-basic", "nano-plus"]
+5. persist both conversations and messages to PostgreSQL
+   - not only in-memory
+6. keep existing usage_events, cost_ledger, and fallback USD cost behavior
+7. keep existing cap logic
+8. do not remove /brainstorm, just stop using it from the main web UI
+
+Critical brainstorm-mode behavior:
+- do not rely entirely on the model to decide when to stop asking questions
+- enforce a simple server-side rule:
+  - ask at most 2 clarification turns before producing a structured brainstorm response
+  - or produce the result earlier if the user has already given enough context
+- the structured result should still appear inside the same chat thread
+
+Critical frontend requirements:
+1. replace the current static brainstorm page with a chat UI
+2. top bar should contain:
+   - Nexphere wordmark
+   - mode switch: Chat / Brainstorm
+   - model picker
+   - usage badge
+3. main area:
+   - chat thread
+   - streaming assistant output
+4. composer:
+   - normal chat input
+   - send button
+5. free-tier UX:
+   - clearly show x / 5 messages used
+   - disable sending when quota is exhausted
+6. paid-tier UX:
+   - keep the usage/cost badge
+7. visually redesign using the color palette above
+8. make it feel modern and intentional, not like a default template
+
+Design request:
+- use the current page structure only as a temporary scaffold
+- the result should feel closer to a premium AI product
+- not too busy
+- not dashboard-heavy
+- not playful
+- not enterprise ugly
+- not generic AI landing page
+- strong typography, spacing, restrained contrast, elegant dark UI
+
+Important note about the Kimi model:
+- implement with model id kimi-k2.5:cloud
+- if the NanoGPT models endpoint in this environment returns a different canonical Kimi K2.5 id, report it and switch to that source of truth
+
+At the end show me:
+1. files changed
+2. updated /chat request contract
+3. exact free-tier quota enforcement logic
+4. proof that messages are persisted to PostgreSQL
+5. proof that the web UI now uses /chat
+6. screenshots or a clear description of the new UI
+7. whether the site is ready for republish
