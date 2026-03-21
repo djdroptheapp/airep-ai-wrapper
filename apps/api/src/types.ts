@@ -235,7 +235,18 @@ export interface MessagesRepository {
 export type TopupJobStatus = "pending" | "processing" | "succeeded" | "failed";
 export type TopupAttemptStatus = "pending" | "succeeded" | "failed";
 export type TopupTrigger = "rc_entitlement" | "cron" | "manual";
-export type TopupExecutor = "stub" | "nano_to";
+export type TopupExecutor =
+  | "stub"
+  | "not_configured"
+  | "nano_direct"
+  | "nano_to";
+
+export type TopupErrorCode =
+  | "endpoint_not_found"
+  | "auth_error"
+  | "network_error"
+  | "provider_rejected"
+  | "executor_not_configured";
 
 export interface ProviderBalanceSnapshot {
   id: string;

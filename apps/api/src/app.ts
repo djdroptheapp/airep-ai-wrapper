@@ -509,16 +509,39 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     const executor = createDefaultExecutor();
     try {
       const { attempt, final_status } = await executeTopupJob(deps, pendingJob, executor);
+
+      let parsedEnvelope: Record<string, unknown> = {};
+      try {
+        parsedEnvelope = JSON.parse(attempt.response_json ?? "{}") as Record<string, unknown>;
+      } catch {
+        // leave empty
+      }
+
       res.json({
-        executor: executor.name,
+        executor: {
+          name: executor.name,
+          endpoint: executor.endpointDescription
+        },
         job: {
-          ...pendingJob,
+          id: pendingJob.id,
+          provider: pendingJob.provider,
+          amount_usd: pendingJob.amount_usd,
+          trigger: pendingJob.trigger,
           status: final_status,
           completed_at: attempt.attempted_at,
-          error_message: attempt.error_message,
-          updated_at: attempt.attempted_at
+          error_message: attempt.error_message
         },
-        attempt,
+        attempt: {
+          id: attempt.id,
+          executor: attempt.executor,
+          status: attempt.status,
+          error_code: parsedEnvelope.error_code ?? null,
+          error_message: attempt.error_message,
+          endpoint_url: parsedEnvelope.endpoint_url ?? null,
+          http_status: parsedEnvelope.http_status ?? null,
+          tx_hash: parsedEnvelope.tx_hash ?? null,
+          attempted_at: attempt.attempted_at
+        },
         final_status
       });
     } catch (err) {

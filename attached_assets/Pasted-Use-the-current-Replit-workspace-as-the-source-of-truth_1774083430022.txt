@@ -1,0 +1,69 @@
+Use the current Replit workspace as the source of truth.
+
+We are continuing T013 for Nexphere.
+
+Important reality:
+The previous attempt verified the full top-up state machine and admin execution flow,
+but the live NanoGPT /topup path returned 404.
+So do NOT assume NanoGPT has a stable documented direct top-up endpoint we can rely on today.
+
+Use the local implementation spec as the guide:
+docs/t013-provider-topup-executor-notes.md
+
+Task goal for this round:
+stabilize T013 into a production-safe executor architecture, without pretending the final Nano execution path is already known.
+
+What to do:
+1. keep the existing shared provider balance pool model
+2. keep the existing top-up job tables and state machine
+3. keep the admin execution endpoint
+4. make the executor path explicitly provider-adapter-based
+5. separate:
+   - orchestration / job execution flow
+   - actual Nano payment transport implementation
+6. ensure the current system is safe even when the real provider endpoint is not yet available
+
+Implementation requirements:
+1. preserve the current state machine:
+   - pending
+   - processing
+   - succeeded
+   - failed
+2. preserve attempt logging
+3. preserve duplicate job prevention
+4. make the executor implementation clearly pluggable:
+   - NanoGptDirectTopupExecutor (if a direct endpoint exists later)
+   - NanoToTopupExecutor (future path)
+   - Stub / Failing executor for controlled testing
+5. make the current default executor behavior explicit and safe
+6. do not silently pretend success if the payment path is unknown
+7. improve error labeling so operators can distinguish:
+   - endpoint_not_found
+   - auth_error
+   - network_error
+   - provider_rejected
+   - executor_not_configured
+
+Admin / observability requirements:
+1. make the admin execution endpoint show:
+   - which executor was used
+   - which endpoint was called
+   - why it failed
+2. if execution is impossible because the Nano route is not configured, fail clearly and record it as such
+3. keep the system operator-friendly
+
+Do not do in this task:
+- do not change chat UI
+- do not change model catalog
+- do not add multi-currency logic
+- do not add cron infrastructure yet
+- do not add pay-per-prompt billing
+- do not fake a successful top-up
+
+At the end show me:
+1. files changed
+2. executor architecture after the cleanup
+3. exact error taxonomy
+4. exact admin response shape
+5. what is now production-safe
+6. what exact external information is still required before real Nano top-up can be enabled

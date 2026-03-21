@@ -96,50 +96,112 @@ Set in `.replit` `[userenv.shared]`:
 
 ## Nano Provider Top-up Executor (T013)
 
-**Goal**: Replace stub executor with a real `NanoGptTopupExecutor` that makes live HTTP calls to the NanoGPT API.
+**Goal**: Production-safe, pluggable top-up executor architecture. Never pretends success when the real payment path is unknown.
 
 **Files changed**:
-- `apps/api/src/services/topup-executor.ts` — full rewrite: `NanoGptTopupExecutor`, `createDefaultExecutor()` factory, `executeTopupJob()` returning `{ attempt, final_status }`
-- `apps/api/src/app.ts` — new endpoint `POST /admin/topup/execute-pending`
+- `apps/api/src/services/topup-executor.ts` — full rewrite: pluggable executor architecture with structured error taxonomy
+- `apps/api/src/types.ts` — `TopupExecutor` union extended, `TopupErrorCode` type added
+- `apps/api/src/app.ts` — `POST /admin/topup/execute-pending` endpoint with enriched response shape
 
-**Executor interface** (`PaymentExecutor`):
-```typescript
-interface PaymentExecutor {
-  name: string;
-  execute(job: ProviderTopupJob): Promise<{
-    success: boolean;
-    response_json: string;    // always present: includes http_status, tx_hash, amount, raw
-    error_message: string | null;
-  }>;
+### Executor Architecture
+
+```
+PaymentExecutor (interface)
+├── name: TopupExecutor           — stored in DB attempt row
+├── endpointDescription: string   — shown in admin response
+└── execute(job): Promise<TopupExecutionResult>
+
+Concrete executors:
+  NotConfiguredExecutor  (name: "not_configured")
+    — Default when credentials absent
+    — Always fails with error_code: "executor_not_configured"
+    — Never simulates success
+
+  NanoGptDirectTopupExecutor  (name: "nano_direct")
+    — Real HTTP POST to NanoGPT top-up endpoint
+    — Status: endpoint path UNCONFIRMED (returned 404 at /topup)
+    — Full error classification (see taxonomy below)
+    — env: NANOGPT_BASE_URL + NANOGPT_API_KEY
+
+  StubPaymentExecutor  (name: "stub")
+    — Dev/test only, NOT the default
+    — Simulates success WITHOUT making any real HTTP call
+    — Must be instantiated explicitly (never created by factory)
+```
+
+### Error Taxonomy (`TopupErrorCode`)
+
+| Code | Trigger | Operator Action |
+|------|---------|-----------------|
+| `endpoint_not_found` | HTTP 404 | Set `NANOGPT_TOPUP_PATH` to correct path |
+| `auth_error` | HTTP 401/403 | Check `NANOGPT_API_KEY` |
+| `provider_rejected` | HTTP 4xx/5xx other | Check NanoGPT account/status |
+| `network_error` | fetch() throws | Check DNS, TLS, firewall |
+| `executor_not_configured` | No creds set | Set `NANOGPT_BASE_URL` + `NANOGPT_API_KEY` |
+
+### `createDefaultExecutor()` decision tree
+
+1. `NANOGPT_BASE_URL` + `NANOGPT_API_KEY` set → `NanoGptDirectTopupExecutor`
+   - Uses `NANOGPT_TOPUP_BASE_URL` / `NANOGPT_TOPUP_API_KEY` if present (dedicated top-up creds)
+   - Path: `NANOGPT_TOPUP_PATH` (default: `/topup`)
+2. Otherwise → `NotConfiguredExecutor` — fails explicitly, never pretends success
+
+### Job state machine
+
+```
+pending → processing → succeeded  (2xx from provider)
+                     → failed     (non-2xx, network error, or not_configured)
+```
+
+Every `failed` job allows a fresh `pending` job on the next balance check.
+`pending` and `processing` jobs block new job creation (duplicate prevention).
+
+### Admin endpoint `POST /admin/topup/execute-pending`
+
+Response shape:
+```json
+{
+  "executor": {
+    "name": "nano_direct",
+    "endpoint": "https://nano-gpt.com/api/v1/topup"
+  },
+  "job": {
+    "id": "...",
+    "provider": "nanogpt",
+    "amount_usd": 40,
+    "trigger": "manual",
+    "status": "failed",
+    "completed_at": "2026-03-21T09:00:23.390Z",
+    "error_message": "HTTP 404"
+  },
+  "attempt": {
+    "id": "...",
+    "executor": "nano_direct",
+    "status": "failed",
+    "error_code": "endpoint_not_found",
+    "error_message": "HTTP 404",
+    "endpoint_url": "https://nano-gpt.com/api/v1/topup",
+    "http_status": 404,
+    "tx_hash": null,
+    "attempted_at": "2026-03-21T09:00:23.390Z"
+  },
+  "final_status": "failed"
 }
 ```
 
-**Job state transitions**:
-- `pending` → `processing` (execute-pending picks up and marks it)
-- `processing` → `succeeded` (2xx from NanoGPT top-up endpoint)
-- `processing` → `failed` (non-2xx or network error; error_message set)
+### What is now production-safe
 
-**Duplicate prevention**:
-- `checkAndMaybeTopUp()` calls `findPendingOrProcessing()` before creating a new job
-- Only blocks on `pending` or `processing` status; `failed` jobs allow a fresh attempt
-- `execute-pending` also checks — returns 404 if no `pending` job exists
+- No silent stub successes — `NotConfiguredExecutor` is the explicit fallback
+- Every attempt row has: executor name, endpoint URL called, HTTP status, error_code, full raw response
+- State machine is idempotent — processing jobs can't be double-triggered
+- Duplicate job prevention survives restarts
 
-**Executor env var precedence** (most specific wins):
-1. `NANOGPT_TOPUP_BASE_URL` / `NANOGPT_TOPUP_API_KEY` (dedicated top-up creds)
-2. `NANOGPT_BASE_URL` / `NANOGPT_API_KEY` (shared chat creds)
-3. Falls back to `StubPaymentExecutor` if neither is set
-- `NANOGPT_TOPUP_PATH` overrides the HTTP path (default: `/topup`)
+### What is still required before real Nano top-up can be enabled
 
-**Admin endpoint** `POST /admin/topup/execute-pending`:
-- Auth: `x-admin-api-key` header
-- 404 `no_pending_job` if queue is empty
-- 200 `{ executor, job, attempt, final_status }` on execution
-- `attempt.response_json` always includes `{ http_status, tx_hash, amount_usd, raw }`
-
-**What remains before production-safe use**:
-1. Confirm correct NanoGPT top-up endpoint path (set `NANOGPT_TOPUP_PATH` if different from `/topup`)
-2. Verify NanoGPT API response shape for tx_hash field name
-3. Consider adding a cron trigger for `execute-pending` (currently manual-only)
+1. **Correct endpoint path** — `/topup` returns HTTP 404. Confirm the actual path from NanoGPT and set `NANOGPT_TOPUP_PATH`
+2. **Response shape** — Confirm which field name NanoGPT uses for the transaction reference (`tx_hash`, `transaction_id`, `txid`, or `reference_id`)
+3. **Test with a small amount** — Run once with `amount_usd: 1` to confirm the full succeeded path end-to-end
+4. **Cron trigger** — Not yet wired; execution is currently manual-only via the admin endpoint
 
 ## Multi-Language i18n (T012)
 
