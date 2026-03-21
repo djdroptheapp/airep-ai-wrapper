@@ -45,23 +45,25 @@ export interface SessionResponse {
   usage_state: UsageState;
 }
 
-export interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
+export interface BrainstormInput {
+  topic: string;
+  goal: string;
+  context: string;
+  constraints: string;
 }
 
-export interface SSEDeltaEvent {
-  content: string;
+export interface BrainstormSections {
+  problem_reframe: string;
+  idea_list: string[];
+  top_3: string[];
+  next_steps: string[];
 }
 
-export interface SSEUsageEvent {
+export interface BrainstormResultEvent {
+  sections: BrainstormSections;
+  model_id: string;
   actual_cost_usd: number;
   estimated_cost_usd: number;
-  model_id: string;
-}
-
-export interface SSEDoneEvent {
-  request_id: string;
 }
 
 export interface ApiError {

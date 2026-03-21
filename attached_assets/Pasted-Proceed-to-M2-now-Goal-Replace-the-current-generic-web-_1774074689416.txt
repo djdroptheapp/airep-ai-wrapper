@@ -1,0 +1,87 @@
+Proceed to M2 now.
+
+Goal:
+Replace the current generic web chat app with one ultra-simple single-page experience for Nexphere.
+
+Important product rules:
+1. this is not a chat app
+2. this is not a workspace
+3. this is not multi-page
+4. this is one single built-in brainstorming page
+5. keep it visually clean, minimal, and intentional
+6. use Traditional Chinese in the UI by default
+7. show the title exactly as:
+   BRAINSTORMING WITH AGENTS
+8. show a small subtitle or caption:
+   Powered by NanoGPT
+9. do not expose model selection in the UI
+10. do not expose raw chat transcripts in the UI
+
+Use the completed backend POST /brainstorm route as the only primary generation path.
+
+Implement the frontend as one single page with these sections:
+
+Top:
+- big title: BRAINSTORMING WITH AGENTS
+- small caption: Powered by NanoGPT
+
+Input form:
+- topic
+- goal
+- context
+- constraints
+- one primary submit button
+
+Result view:
+- problem_reframe
+- idea_list
+- top_3
+- next_steps
+
+Other UI elements:
+- usage badge
+- entitlement banner
+- loading state
+- streaming/progress state
+- error state
+- retry / rerun behavior
+
+Technical instructions:
+1. replace the current generic chat-oriented web UI
+2. remove chat-specific UI pieces that are no longer needed
+3. keep only reusable pieces if they still make sense:
+   - session bootstrap
+   - usage badge
+   - entitlement banner
+   - API client skeleton
+4. do not add routing unless absolutely necessary
+5. do not add new product features
+6. do not refactor unrelated backend code
+7. wire the page to POST /brainstorm
+8. generate a fresh Idempotency-Key on each submit
+9. parse SSE events from /brainstorm and render only the structured result
+
+Design direction:
+- extremely simple
+- premium but minimal
+- not playful
+- not dashboard-like
+- not generic AI purple template
+- strong typography
+- calm layout
+- mobile-friendly
+
+After implementation:
+1. run the web app locally
+2. verify submit -> result flow works
+3. verify the page uses /brainstorm, not /chat
+4. run a production build
+5. verify the built frontend is served correctly by the API
+6. then republish
+
+At the end show me:
+- files changed
+- the final page structure
+- the exact submit flow
+- proof that /brainstorm is being used
+- whether the deployed site is now ready

@@ -1,6 +1,6 @@
 import { useBootstrap } from "./hooks/useBootstrap.ts";
 import { useSessionStore } from "./store/session.ts";
-import ChatScreen from "./components/ChatScreen.tsx";
+import BrainstormPage from "./components/BrainstormPage.tsx";
 
 export default function App() {
   const { loading, error } = useBootstrap();
@@ -8,10 +8,10 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center bg-slate-900">
+      <div className="min-h-screen flex items-center justify-center bg-[#09090b]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-slate-600 border-t-blue-400 rounded-full animate-spin" />
-          <p className="text-slate-400 text-sm">Starting session…</p>
+          <div className="w-6 h-6 border border-zinc-700 border-t-zinc-400 rounded-full animate-spin" />
+          <p className="text-zinc-600 text-xs tracking-wider uppercase">Starting…</p>
         </div>
       </div>
     );
@@ -19,15 +19,15 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="h-full flex items-center justify-center bg-slate-900">
-        <div className="max-w-sm text-center px-6">
-          <p className="text-red-400 font-medium mb-2">Failed to connect</p>
-          <p className="text-slate-500 text-sm mb-4">{error}</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#09090b]">
+        <div className="max-w-sm text-center px-6 space-y-4">
+          <p className="text-red-400 text-sm font-medium">連線失敗</p>
+          <p className="text-zinc-600 text-xs">{error}</p>
           <button
             onClick={() => window.location.reload()}
-            className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-lg transition-colors"
+            className="px-5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs rounded-lg tracking-wide transition-colors"
           >
-            Retry
+            重試
           </button>
         </div>
       </div>
@@ -36,5 +36,5 @@ export default function App() {
 
   if (!bootstrapped) return null;
 
-  return <ChatScreen />;
+  return <BrainstormPage />;
 }

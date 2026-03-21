@@ -1,11 +1,9 @@
 import type {
   SessionResponse,
-  ChatMessage,
+  BrainstormInput,
+  BrainstormResultEvent,
   UsageState,
-  Entitlement,
-  SSEDeltaEvent,
-  SSEUsageEvent,
-  SSEDoneEvent
+  Entitlement
 } from "./types.ts";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string) ?? "";
@@ -44,28 +42,27 @@ export async function fetchEntitlement(token: string): Promise<Entitlement> {
   return handleResponse<Entitlement>(res);
 }
 
-export interface StreamCallbacks {
-  onDelta: (evt: SSEDeltaEvent) => void;
-  onUsage: (evt: SSEUsageEvent) => void;
-  onDone: (evt: SSEDoneEvent) => void;
+export interface BrainstormCallbacks {
+  onHeartbeat: () => void;
+  onResult: (evt: BrainstormResultEvent) => void;
+  onDone: (evt: { request_id: string }) => void;
   onError: (err: Error) => void;
 }
 
-export async function streamChat(
+export async function brainstorm(
   token: string,
-  modelId: string,
-  messages: ChatMessage[],
-  callbacks: StreamCallbacks,
+  input: BrainstormInput,
+  callbacks: BrainstormCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
   const idempotencyKey = crypto.randomUUID();
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}/chat`, {
+    res = await fetch(`${BASE}/brainstorm`, {
       method: "POST",
       headers: { ...authHeaders(token), "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ model_id: modelId, stream: true, messages }),
+      body: JSON.stringify(input),
       signal
     });
   } catch (err) {
@@ -108,9 +105,13 @@ export async function streamChat(
         if (!data) continue;
         try {
           const parsed = JSON.parse(data) as unknown;
-          if (event === "delta") callbacks.onDelta(parsed as SSEDeltaEvent);
-          else if (event === "usage") callbacks.onUsage(parsed as SSEUsageEvent);
-          else if (event === "done") callbacks.onDone(parsed as SSEDoneEvent);
+          if (event === "heartbeat") callbacks.onHeartbeat();
+          else if (event === "result") callbacks.onResult(parsed as BrainstormResultEvent);
+          else if (event === "done") callbacks.onDone(parsed as { request_id: string });
+          else if (event === "error") {
+            const e = parsed as { code: string; message: string };
+            callbacks.onError(Object.assign(new Error(e.message), { code: e.code }));
+          }
         } catch {
           // ignore malformed SSE chunk
         }
