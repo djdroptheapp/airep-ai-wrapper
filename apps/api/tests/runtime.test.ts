@@ -34,7 +34,8 @@ function createFakeDatabaseRepositories(): DatabaseRepositories {
       async list() {
         return [];
       },
-      async upsert() {}
+      async upsert() {},
+    async updateLocale() {},
     },
     entitlements: {
       async findByUserId() {

@@ -166,7 +166,7 @@ const SUPPORTED_LANGS = new Set(["en", "zh-TW", "zh-CN", "ko", "ja"]);
 
 function detectLanguageFromHeader(acceptLanguage: string | undefined): string {
   if (!acceptLanguage) return "en";
-  const langs = acceptLanguage.split(",").map((l) => l.split(";")[0].trim().toLowerCase());
+  const langs = acceptLanguage.split(",").map((l) => (l.split(";")[0] ?? "").trim().toLowerCase());
   for (const lang of langs) {
     if (lang.startsWith("zh-tw") || lang.startsWith("zh-hk") || lang.startsWith("zh-sg") || lang.startsWith("zh-mo")) return "zh-TW";
     if (lang.startsWith("zh-cn")) return "zh-CN";

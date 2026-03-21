@@ -78,28 +78,22 @@ function LanguageSelector() {
       <h3 className="text-nx-muted text-xs font-medium uppercase tracking-wider mb-3">
         {t("settings.language.section")}
       </h3>
-      <div className="space-y-1">
-        {SUPPORTED_LANGUAGES.map((lang) => {
-          const isActive = language === lang.code;
-          return (
-            <button
-              key={lang.code}
-              onClick={() => void setLanguage(lang.code as Language)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors ${
-                isActive
-                  ? "bg-nx-accent/20 border border-nx-accent/40 text-nx-fg"
-                  : "text-nx-muted hover:bg-nx-dim/60 hover:text-nx-fg border border-transparent"
-              }`}
-            >
-              <span className="font-medium">{lang.nativeLabel}</span>
-              {isActive && (
-                <svg className="w-4 h-4 text-nx-accent shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                </svg>
-              )}
-            </button>
-          );
-        })}
+      <div className="rounded-xl border border-nx-border bg-nx-surface/60 px-3 py-2.5">
+        <label className="sr-only" htmlFor="language-select">
+          {t("settings.language.section")}
+        </label>
+        <select
+          id="language-select"
+          value={language}
+          onChange={(e) => void setLanguage(e.target.value as Language)}
+          className="w-full bg-transparent text-sm text-nx-fg outline-none"
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <option key={lang.code} value={lang.code} className="bg-nx-bg text-nx-fg">
+              {lang.nativeLabel}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   );
@@ -166,8 +160,8 @@ export default function SettingsPanel() {
             </h3>
 
             {modelCatalog.length === 0 ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="w-4 h-4 border border-nx-border border-t-nx-muted rounded-full animate-spin" />
+              <div className="rounded-xl border border-dashed border-nx-border bg-nx-surface/40 px-4 py-4 text-sm text-nx-muted">
+                {t("settings.models.hint")}
               </div>
             ) : (
               <div className="divide-y divide-nx-border/50">
@@ -199,3 +193,4 @@ export default function SettingsPanel() {
     </div>
   );
 }
+
