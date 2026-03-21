@@ -44,8 +44,7 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             ) values (
               $1, $2, $3, $4, $5, $6, $7, $8, $9
             )
-            on conflict (id) do update set
-              install_id = excluded.install_id,
+            on conflict (install_id) do update set
               revenuecat_app_user_id = excluded.revenuecat_app_user_id,
               apple_sub = excluded.apple_sub,
               status = excluded.status,

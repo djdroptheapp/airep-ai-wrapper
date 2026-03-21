@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { projectRevenueCatWebhook } from "./services/billing.js";
@@ -16,6 +18,9 @@ import type {
   UsageEvent,
   User
 } from "./types.js";
+
+const WEB_DIST =
+  process.env.WEB_DIST_PATH ?? path.resolve(process.cwd(), "../web/dist");
 
 const sessionSchema = z.object({
   install_id: z.string().min(1),
@@ -409,6 +414,13 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     res.write(`data: ${JSON.stringify({ request_id: idempotencyKey })}\n\n`);
     res.end();
   });
+
+  if (fs.existsSync(WEB_DIST)) {
+    app.use(express.static(WEB_DIST));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(WEB_DIST, "index.html"));
+    });
+  }
 
   return app;
 }

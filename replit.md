@@ -47,9 +47,10 @@ This builds `@airep/db` first (fast, ~1s), then starts `tsx watch` for hot-reloa
 
 ## Build System
 
-The monorepo uses a two-step build:
+The monorepo uses a three-step build:
 1. `npm run build --workspace @airep/db` — compiles `packages/db/src/*.ts` → `packages/db/dist/`
-2. `npm run build --workspace @airep/api` — compiles `apps/api/src/*.ts` → `apps/api/dist/src/`
+2. `npm run build --workspace @airep/web` — tsc check + `vite build` → `apps/web/dist/`
+3. `npm run build --workspace @airep/api` — compiles `apps/api/src/*.ts` → `apps/api/dist/src/`
 
 `@airep/db` package.json: `main: "dist/index.js"` (production), `types: "dist/index.d.ts"`
 
@@ -82,11 +83,14 @@ Set in `.replit` `[userenv.shared]`:
 ## Deployment
 
 - **Target**: Reserved VM
-- **Build command**: `npm run build` (db → api, both TypeScript → JS)
+- **Build command**: `npm run build` (db → web → api)
 - **Run command**: `npm run start --workspace @airep/api`
   - `prestart` hook runs `node ../../scripts/migrate.js` (safe, idempotent)
   - `start` runs `node dist/src/server.js` (compiled JS, no tsx)
 - Production server entry: `apps/api/dist/src/server.js`
+- The Express API serves `apps/web/dist/` as static files in production.
+  All non-API GET routes return `index.html` (SPA fallback).
+  See `DEPLOY_FIX.md` for full dev vs prod routing explanation.
 
 ## Cap States
 
