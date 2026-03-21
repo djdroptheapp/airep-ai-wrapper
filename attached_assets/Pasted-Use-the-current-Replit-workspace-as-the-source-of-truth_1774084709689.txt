@@ -1,0 +1,84 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T013-C:
+implement NanoGPT XNO direct deposit flow for Nexphere.
+
+Before coding, use this local spec as the implementation guide:
+docs/t013-provider-topup-executor-notes.md
+
+Important correction:
+Do NOT use the old guessed /topup path.
+The previous /topup route returned 404 and is not the correct NanoGPT top-up flow.
+
+Use the official NanoGPT crypto deposit path instead.
+
+Correct Nano flow:
+1. obtain the NanoGPT account's nanoDepositAddress
+2. send XNO to that deposit address using the Nano executor
+3. call POST /api/receive-nano if needed
+4. verify the resulting balance increase and reconciliation evidence
+
+Important business rules:
+1. keep the shared provider balance pool model
+2. do NOT implement per-user provider top-ups
+3. do NOT refactor chat, UI, i18n, or model settings in this task
+4. do NOT fake success
+5. preserve the existing top-up job orchestration and observability
+
+Task goals:
+1. adapt the top-up executor architecture from the failed /topup approach to the real Nano direct-deposit approach
+2. keep the current pending -> processing -> succeeded/failed job state machine
+3. keep attempt logging
+4. keep the admin execution endpoint
+5. make reconciliation operator-friendly
+
+Implementation requirements:
+1. add a NanoGPT deposit-target fetch step
+   - retrieve nanoDepositAddress from the NanoGPT account/balance API path actually available in this environment
+2. implement Nano send through the current Nano executor integration point
+   - preserve tx hash if available
+3. implement the NanoGPT receive step
+   - POST /api/receive-nano
+4. verify the result with a follow-up balance check or equivalent reconciliation evidence
+5. record in provider_topup_attempts enough detail for reconciliation:
+   - deposit address
+   - sent tx hash
+   - amount raw
+   - amount usd estimate
+   - receive response
+   - received_blocks if present
+   - total_received if present
+   - balance_before
+   - balance_after
+   - reconciliation status
+
+Error handling requirements:
+1. classify failures clearly
+2. do not silently succeed if:
+   - no nanoDepositAddress is available
+   - Nano send fails
+   - receive-nano fails
+   - balance does not increase and there is no sufficient reconciliation evidence
+3. keep the admin response explicit and operator-friendly
+
+Do not do in this task:
+- do not add cron yet
+- do not add multi-currency routing
+- do not add pay-per-prompt billing
+- do not change frontend product behavior
+
+Verification requirements:
+1. show how nanoDepositAddress is retrieved
+2. show the exact endpoint/path used for receive-nano
+3. show one full execution path as far as this environment can truly verify
+4. if real Nano sending cannot be fully completed here, show the exact verified boundary and do not pretend the rest worked
+5. confirm the admin endpoint clearly exposes reconciliation details
+
+At the end show me:
+1. files changed
+2. exact NanoGPT direct-deposit flow now implemented
+3. how nanoDepositAddress is fetched
+4. how receive-nano is called
+5. exact reconciliation fields recorded
+6. what was fully verified
+7. what external secret / wallet / provider detail is still needed, if anything

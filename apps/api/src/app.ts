@@ -510,12 +510,14 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     try {
       const { attempt, final_status } = await executeTopupJob(deps, pendingJob, executor);
 
-      let parsedEnvelope: Record<string, unknown> = {};
+      let env: Record<string, unknown> = {};
       try {
-        parsedEnvelope = JSON.parse(attempt.response_json ?? "{}") as Record<string, unknown>;
+        env = JSON.parse(attempt.response_json ?? "{}") as Record<string, unknown>;
       } catch {
         // leave empty
       }
+
+      const xno = (env.xno ?? null) as Record<string, unknown> | null;
 
       res.json({
         executor: {
@@ -535,12 +537,26 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
           id: attempt.id,
           executor: attempt.executor,
           status: attempt.status,
-          error_code: parsedEnvelope.error_code ?? null,
+          error_code: env.error_code ?? null,
           error_message: attempt.error_message,
-          endpoint_url: parsedEnvelope.endpoint_url ?? null,
-          http_status: parsedEnvelope.http_status ?? null,
-          tx_hash: parsedEnvelope.tx_hash ?? null,
-          attempted_at: attempt.attempted_at
+          endpoint_url: env.endpoint_url ?? null,
+          http_status: env.http_status ?? null,
+          tx_hash: env.tx_hash ?? null,
+          note: env.note ?? null,
+          attempted_at: attempt.attempted_at,
+          ...(xno ? {
+            xno: {
+              deposit_address: xno.deposit_address ?? null,
+              balance_before_raw: xno.balance_before_raw ?? null,
+              balance_after_raw: xno.balance_after_raw ?? null,
+              amount_raw_estimated: xno.amount_raw_estimated ?? null,
+              sent_tx_hash: xno.sent_tx_hash ?? null,
+              received_blocks: xno.received_blocks ?? [],
+              failed_receivable_blocks: xno.failed_receivable_blocks ?? [],
+              reconciliation_status: xno.reconciliation_status ?? null,
+              reconciliation_note: xno.reconciliation_note ?? null
+            }
+          } : {})
         },
         final_status
       });

@@ -10,7 +10,8 @@ export interface TopupExecutionResult {
 }
 
 // The structured payload stored in `response_json` on every attempt.
-// Allows operators to reconstruct exactly what happened.
+// Allows operators to reconstruct exactly what happened and what reconciliation
+// evidence exists.
 export interface TopupResponseEnvelope {
   executor: string;
   endpoint_url: string | null;
@@ -18,27 +19,47 @@ export interface TopupResponseEnvelope {
   job_id: string;
   amount_usd: number;
   error_code: TopupErrorCode | null;
+  note: string | null;
+
+  // Direct-endpoint fields (nano_direct executor)
   tx_hash: string | null;
   status_from_provider: string | null;
   amount_confirmed: number | null;
   raw: string | null;
-  note: string | null;
+
+  // XNO direct-deposit fields (nano_xno_deposit executor)
+  xno?: {
+    deposit_address: string | null;
+    balance_before_raw: string | null;
+    balance_after_raw: string | null;
+    amount_raw_estimated: string | null;
+    sent_tx_hash: string | null;
+    receive_nano_response_before: ReceiveNanoResponse | null;
+    receive_nano_response_after: ReceiveNanoResponse | null;
+    received_blocks: unknown[];
+    failed_receivable_blocks: unknown[];
+    reconciliation_status: "confirmed" | "unconfirmed" | "skipped" | "failed" | null;
+    reconciliation_note: string | null;
+  };
+}
+
+// Shape returned by POST /api/receive-nano on nano-gpt.com
+export interface ReceiveNanoResponse {
+  receivedBlocks: string[];
+  failedReceivableBlocks: string[];
+  balance: string;
+  accountOpenedBy: string;
 }
 
 // ── Executor interface ────────────────────────────────────────────────────────
 
 export interface PaymentExecutor {
-  /** Short identifier stored in the DB attempt row. */
   readonly name: TopupExecutor;
-
-  /** Human-readable description of which endpoint/transport this executor targets.
-   *  Used in admin responses so operators immediately see what was called. */
   readonly endpointDescription: string;
-
   execute(job: ProviderTopupJob): Promise<TopupExecutionResult>;
 }
 
-// ── Error code classification helper ─────────────────────────────────────────
+// ── Error code classification (HTTP → TopupErrorCode) ─────────────────────────
 
 function classifyHttpError(status: number): TopupErrorCode {
   if (status === 404) return "endpoint_not_found";
@@ -48,9 +69,8 @@ function classifyHttpError(status: number): TopupErrorCode {
 
 // ── NotConfiguredExecutor ─────────────────────────────────────────────────────
 //
-// The safe default when no real executor is configured.
+// Safe default when no real executor is configured.
 // Always fails explicitly — never simulates success.
-// Records a structured error so operators know exactly why.
 
 export class NotConfiguredExecutor implements PaymentExecutor {
   readonly name = "not_configured" as const;
@@ -59,9 +79,9 @@ export class NotConfiguredExecutor implements PaymentExecutor {
   async execute(job: ProviderTopupJob): Promise<TopupExecutionResult> {
     const note =
       "No payment executor is configured. " +
-      "To enable real top-ups, set NANOGPT_BASE_URL and NANOGPT_API_KEY " +
-      "(or NANOGPT_TOPUP_BASE_URL / NANOGPT_TOPUP_API_KEY for a dedicated top-up account). " +
-      "Then verify the correct top-up path and set NANOGPT_TOPUP_PATH if needed.";
+      "Set NANOGPT_BASE_URL and NANOGPT_API_KEY. " +
+      "Then set NANOGPT_NANO_DEPOSIT_ADDRESS (from your NanoGPT account settings) " +
+      "and NANO_WALLET_SEED + NANO_NODE_RPC_URL for the sending wallet.";
 
     console.warn(`[topup-executor:not_configured] refusing to execute job ${job.id} — executor not configured`);
 
@@ -72,11 +92,11 @@ export class NotConfiguredExecutor implements PaymentExecutor {
       job_id: job.id,
       amount_usd: job.amount_usd,
       error_code: "executor_not_configured",
+      note,
       tx_hash: null,
       status_from_provider: null,
       amount_confirmed: null,
-      raw: null,
-      note
+      raw: null
     };
 
     return {
@@ -90,9 +110,8 @@ export class NotConfiguredExecutor implements PaymentExecutor {
 
 // ── StubPaymentExecutor ───────────────────────────────────────────────────────
 //
-// Simulates a successful top-up without making a real HTTP call.
-// ONLY for development/test use when explicitly requested.
-// NOT the default — use NotConfiguredExecutor as the default when unconfigured.
+// Simulates a successful top-up without any real HTTP call.
+// ONLY for dev/test when explicitly instantiated. NOT the default.
 
 export class StubPaymentExecutor implements PaymentExecutor {
   readonly name = "stub" as const;
@@ -108,11 +127,11 @@ export class StubPaymentExecutor implements PaymentExecutor {
       job_id: job.id,
       amount_usd: job.amount_usd,
       error_code: null,
+      note: "Simulated success — stub executor. Real payment was NOT processed.",
       tx_hash: `stub-tx-${job.id}`,
       status_from_provider: "simulated",
       amount_confirmed: job.amount_usd,
-      raw: null,
-      note: "Simulated success — stub executor. Real payment was NOT processed."
+      raw: null
     };
 
     return {
@@ -126,33 +145,11 @@ export class StubPaymentExecutor implements PaymentExecutor {
 
 // ── NanoGptDirectTopupExecutor ────────────────────────────────────────────────
 //
-// Makes a real HTTP call to the NanoGPT top-up endpoint.
+// Attempts a direct top-up via POST ${baseUrl}/topup.
 //
-// Status: ENDPOINT PATH UNCONFIRMED — NanoGPT returned HTTP 404 at /topup.
-//         Do not enable in production until the correct path is confirmed.
-//         Override via NANOGPT_TOPUP_PATH env var when confirmed.
-//
-// Expected API call:
-//   POST ${baseUrl}${path}
-//   Authorization: Bearer <apiKey>
-//   Content-Type: application/json
-//   Body: { "amount": <amount_usd> }
-//
-// Successful response extracts (whichever field the API provides):
-//   tx_hash | transaction_id | txid | reference_id → stored as tx_hash
-//   status → status_from_provider
-//   amount → amount_confirmed
-//
-// Error classification:
-//   HTTP 404 → endpoint_not_found  (wrong path — update NANOGPT_TOPUP_PATH)
-//   HTTP 401/403 → auth_error      (wrong API key)
-//   HTTP 4xx/5xx → provider_rejected
-//   fetch() throws → network_error (DNS failure, timeout, TLS error, etc.)
-//
-// Env var precedence (most specific wins):
-//   NANOGPT_TOPUP_BASE_URL / NANOGPT_TOPUP_API_KEY — dedicated top-up credentials
-//   NANOGPT_BASE_URL / NANOGPT_API_KEY             — shared chat credentials
-//   NANOGPT_TOPUP_PATH                             — top-up path (default: /topup)
+// Status: ENDPOINT PATH UNCONFIRMED — returned HTTP 404 at /topup.
+// Use NanoGptXnoDepositExecutor (below) for the correct deposit flow.
+// This executor is preserved for comparison if NanoGPT adds a direct credit API.
 
 export class NanoGptDirectTopupExecutor implements PaymentExecutor {
   readonly name = "nano_direct" as const;
@@ -195,15 +192,9 @@ export class NanoGptDirectTopupExecutor implements PaymentExecutor {
       rawText = await response.text().catch(() => "");
 
       let parsed: Record<string, unknown> = {};
-      try {
-        parsed = JSON.parse(rawText) as Record<string, unknown>;
-      } catch {
-        // non-JSON response — rawText preserved
-      }
+      try { parsed = JSON.parse(rawText) as Record<string, unknown>; } catch { }
 
       const txHash = (parsed.tx_hash ?? parsed.transaction_id ?? parsed.txid ?? parsed.reference_id ?? null) as string | null;
-      const statusFromProvider = (parsed.status ?? null) as string | null;
-      const amountConfirmed = (parsed.amount ?? null) as number | null;
 
       const envelope: TopupResponseEnvelope = {
         executor: this.name,
@@ -212,20 +203,17 @@ export class NanoGptDirectTopupExecutor implements PaymentExecutor {
         job_id: job.id,
         amount_usd: job.amount_usd,
         error_code: null,
+        note: null,
         tx_hash: txHash,
-        status_from_provider: statusFromProvider,
-        amount_confirmed: amountConfirmed,
-        raw: rawText,
-        note: null
+        status_from_provider: (parsed.status ?? null) as string | null,
+        amount_confirmed: (parsed.amount ?? null) as number | null,
+        raw: rawText
       };
 
       if (!response.ok) {
         const errorCode = classifyHttpError(httpStatus);
-        const errMsg =
-          String(parsed.message ?? parsed.error ?? parsed.detail ?? `HTTP ${httpStatus}`);
-
-        console.warn(`[topup-executor:nano_direct] ${errorCode} HTTP ${httpStatus}: ${errMsg} — url=${url}`);
-
+        const errMsg = String(parsed.message ?? parsed.error ?? parsed.detail ?? `HTTP ${httpStatus}`);
+        console.warn(`[topup-executor:nano_direct] ${errorCode} HTTP ${httpStatus}: ${errMsg}`);
         return {
           success: false,
           error_code: errorCode,
@@ -244,65 +232,335 @@ export class NanoGptDirectTopupExecutor implements PaymentExecutor {
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       console.error(`[topup-executor:nano_direct] network_error for job ${job.id}: ${errMsg}`);
-
-      const envelope: TopupResponseEnvelope = {
-        executor: this.name,
-        endpoint_url: url,
-        http_status: httpStatus ?? null,
-        job_id: job.id,
-        amount_usd: job.amount_usd,
-        error_code: "network_error",
-        tx_hash: null,
-        status_from_provider: null,
-        amount_confirmed: null,
-        raw: rawText ?? null,
-        note: errMsg
-      };
-
       return {
         success: false,
         error_code: "network_error",
         error_message: errMsg,
-        response_json: JSON.stringify(envelope)
+        response_json: JSON.stringify({
+          executor: this.name,
+          endpoint_url: url,
+          http_status: httpStatus ?? null,
+          job_id: job.id,
+          amount_usd: job.amount_usd,
+          error_code: "network_error",
+          note: errMsg,
+          tx_hash: null, status_from_provider: null, amount_confirmed: null, raw: rawText ?? null
+        } satisfies TopupResponseEnvelope)
       };
     }
   }
 }
 
-// ── Factory: picks the appropriate executor based on available env vars ───────
+// ── NanoGptXnoDepositExecutor ─────────────────────────────────────────────────
+//
+// Implements the correct NanoGPT credit top-up flow via XNO direct deposit:
+//
+//   Step 1 — Validate deposit address
+//     Source: NANOGPT_NANO_DEPOSIT_ADDRESS env var
+//     Operator must copy this from their NanoGPT account settings page.
+//     Error if missing: deposit_address_not_configured
+//
+//   Step 2 — Balance before (reconciliation baseline)
+//     POST https://nano-gpt.com/api/receive-nano
+//     Authorization: Bearer <NANOGPT_API_KEY>
+//     Captures: balance_before_raw, any pending receivables already waiting
+//     VERIFIED: this endpoint returns {receivedBlocks, failedReceivableBlocks, balance, accountOpenedBy}
+//
+//   Step 3 — Send XNO to deposit address
+//     Requires: NANO_WALLET_SEED (sender seed) + NANO_NODE_RPC_URL (Nano RPC endpoint)
+//     Error if missing: nano_wallet_not_configured
+//     Implementation: nanocurrency RPC call (requires external node)
+//     BOUNDARY: not yet implemented — fails explicitly at this step without the above secrets
+//
+//   Step 4 — Trigger receive on NanoGPT side
+//     POST https://nano-gpt.com/api/receive-nano (same endpoint)
+//     NanoGPT scans for pending blocks and credits the account
+//     Captures: received_blocks, failed_receivable_blocks, balance_after_raw
+//     VERIFIED: endpoint accessible; will show block reception once XNO is sent
+//
+//   Step 5 — Reconcile
+//     If balance_after_raw > balance_before_raw → reconciliation_status: "confirmed"
+//     If blocks received but balance unchanged → reconciliation_status: "unconfirmed"
+//     If no change → reconciliation_status: "failed" + error_code: reconciliation_failed
+//
+// Verified endpoints:
+//   POST https://nano-gpt.com/api/receive-nano  (no /api/v1/ prefix)
+//
+// Required env vars (none of which are currently configured):
+//   NANOGPT_NANO_DEPOSIT_ADDRESS  — XNO address from NanoGPT account settings
+//   NANO_WALLET_SEED              — 64-char hex seed for the sender Nano wallet
+//   NANO_NODE_RPC_URL             — URL of a Nano node RPC (e.g. https://proxy.nanos.cc/proxy)
+//
+// USD → raw XNO conversion uses a fixed rate env var NANO_USD_RATE
+// (raw = amount_usd / rate * 10^30, rounded). If not set, raw is estimated
+// from amount_usd / 0.0015 (conservative rate).
+
+const NANO_RAW_PER_NANO = BigInt("1000000000000000000000000000000"); // 10^30
+const RECEIVE_NANO_URL = "https://nano-gpt.com/api/receive-nano";
+
+async function callReceiveNano(apiKey: string): Promise<{ ok: boolean; data: ReceiveNanoResponse | null; rawText: string; httpStatus: number }> {
+  try {
+    const res = await fetch(RECEIVE_NANO_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(30_000)
+    });
+    const rawText = await res.text().catch(() => "");
+    let data: ReceiveNanoResponse | null = null;
+    try { data = JSON.parse(rawText) as ReceiveNanoResponse; } catch { }
+    return { ok: res.ok, data, rawText, httpStatus: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, data: null, rawText: msg, httpStatus: 0 };
+  }
+}
+
+function estimateRawAmount(amountUsd: number): string {
+  const rateStr = process.env.NANO_USD_RATE ?? "";
+  const rate = rateStr ? parseFloat(rateStr) : 0.0015;
+  const nanoAmount = amountUsd / rate;
+  const raw = BigInt(Math.floor(nanoAmount * 1e6)) * (NANO_RAW_PER_NANO / BigInt(1e6));
+  return raw.toString();
+}
+
+export class NanoGptXnoDepositExecutor implements PaymentExecutor {
+  readonly name = "nano_xno_deposit" as const;
+  readonly endpointDescription = `POST ${RECEIVE_NANO_URL} (XNO direct deposit flow)`;
+
+  private readonly apiKey: string;
+  private readonly depositAddress: string | null;
+  private readonly walletSeed: string | null;
+  private readonly nanoNodeRpcUrl: string | null;
+
+  constructor(opts: {
+    apiKey: string;
+    depositAddress: string | null;
+    walletSeed: string | null;
+    nanoNodeRpcUrl: string | null;
+  }) {
+    this.apiKey = opts.apiKey;
+    this.depositAddress = opts.depositAddress;
+    this.walletSeed = opts.walletSeed;
+    this.nanoNodeRpcUrl = opts.nanoNodeRpcUrl;
+  }
+
+  async execute(job: ProviderTopupJob): Promise<TopupExecutionResult> {
+    const rawEstimated = estimateRawAmount(job.amount_usd);
+
+    const baseEnvelope = (): TopupResponseEnvelope => ({
+      executor: this.name,
+      endpoint_url: RECEIVE_NANO_URL,
+      http_status: null,
+      job_id: job.id,
+      amount_usd: job.amount_usd,
+      error_code: null,
+      note: null,
+      tx_hash: null,
+      status_from_provider: null,
+      amount_confirmed: null,
+      raw: null,
+      xno: {
+        deposit_address: this.depositAddress,
+        balance_before_raw: null,
+        balance_after_raw: null,
+        amount_raw_estimated: rawEstimated,
+        sent_tx_hash: null,
+        receive_nano_response_before: null,
+        receive_nano_response_after: null,
+        received_blocks: [],
+        failed_receivable_blocks: [],
+        reconciliation_status: null,
+        reconciliation_note: null
+      }
+    });
+
+    // ── STEP 1: Validate deposit address ─────────────────────────────────────
+    if (!this.depositAddress) {
+      const note =
+        "NANOGPT_NANO_DEPOSIT_ADDRESS is not set. " +
+        "To find your XNO deposit address: log into nano-gpt.com → Account Settings → Deposit XNO. " +
+        "Copy the Nano address and set it as NANOGPT_NANO_DEPOSIT_ADDRESS.";
+      console.warn(`[topup-executor:nano_xno_deposit] deposit_address_not_configured — job ${job.id}`);
+      const envelope = baseEnvelope();
+      envelope.error_code = "deposit_address_not_configured";
+      envelope.note = note;
+      return {
+        success: false,
+        error_code: "deposit_address_not_configured",
+        error_message: "XNO deposit address not configured",
+        response_json: JSON.stringify(envelope)
+      };
+    }
+
+    // ── STEP 2: Balance before / probe pending receivables ────────────────────
+    console.log(`[topup-executor:nano_xno_deposit] step 2 — calling receive-nano (balance before) job=${job.id}`);
+    const beforeResult = await callReceiveNano(this.apiKey);
+
+    const envelope = baseEnvelope();
+    envelope.xno!.receive_nano_response_before = beforeResult.data;
+    envelope.xno!.balance_before_raw = beforeResult.data?.balance ?? null;
+    envelope.xno!.received_blocks = beforeResult.data?.receivedBlocks ?? [];
+    envelope.xno!.failed_receivable_blocks = beforeResult.data?.failedReceivableBlocks ?? [];
+
+    if (!beforeResult.ok || !beforeResult.data) {
+      const errorCode = beforeResult.httpStatus === 0
+        ? "network_error"
+        : classifyHttpError(beforeResult.httpStatus);
+      console.warn(`[topup-executor:nano_xno_deposit] receive-nano (before) failed HTTP ${beforeResult.httpStatus}: ${beforeResult.rawText}`);
+      envelope.error_code = errorCode;
+      envelope.note = `receive-nano (before) failed: ${beforeResult.rawText}`;
+      envelope.http_status = beforeResult.httpStatus;
+      return {
+        success: false,
+        error_code: errorCode,
+        error_message: `POST ${RECEIVE_NANO_URL} failed: ${beforeResult.rawText}`,
+        response_json: JSON.stringify(envelope)
+      };
+    }
+
+    console.log(`[topup-executor:nano_xno_deposit] balance_before=${envelope.xno!.balance_before_raw} receivedBlocks=${envelope.xno!.received_blocks.length}`);
+
+    // ── STEP 3: Validate Nano wallet configuration ────────────────────────────
+    //
+    // Sending XNO requires:
+    //   NANO_WALLET_SEED    — 64-char hex seed of the sender's Nano account
+    //   NANO_NODE_RPC_URL   — Nano node RPC endpoint for broadcast
+    //
+    // These secrets are NOT currently configured in this environment.
+    // Failing explicitly here — never pretend the send happened.
+    if (!this.walletSeed || !this.nanoNodeRpcUrl) {
+      const missing = [
+        !this.walletSeed ? "NANO_WALLET_SEED" : null,
+        !this.nanoNodeRpcUrl ? "NANO_NODE_RPC_URL" : null
+      ].filter(Boolean).join(", ");
+
+      const note =
+        `Nano wallet not configured (missing: ${missing}). ` +
+        "To complete the XNO send step: " +
+        "1. Set NANO_WALLET_SEED to the 64-char hex seed of a Nano account with sufficient XNO balance. " +
+        "2. Set NANO_NODE_RPC_URL to a Nano node RPC URL (e.g. https://proxy.nanos.cc/proxy or your own node). " +
+        `Deposit address confirmed: ${this.depositAddress}. ` +
+        `Amount to send: ~${rawEstimated} raw (≈ $${job.amount_usd} USD at current estimate).`;
+
+      console.warn(`[topup-executor:nano_xno_deposit] nano_wallet_not_configured — ${missing} — job ${job.id}`);
+
+      envelope.error_code = "nano_wallet_not_configured";
+      envelope.note = note;
+      envelope.xno!.reconciliation_status = "skipped";
+      envelope.xno!.reconciliation_note = "Send step skipped — wallet not configured";
+
+      return {
+        success: false,
+        error_code: "nano_wallet_not_configured",
+        error_message: `Nano wallet not configured (missing: ${missing})`,
+        response_json: JSON.stringify(envelope)
+      };
+    }
+
+    // ── STEP 4: Send XNO ──────────────────────────────────────────────────────
+    //
+    // Implementation requires nanocurrency library + node RPC.
+    // This section is a placeholder — it will be implemented once the above
+    // wallet secrets are configured and the integration is validated in staging.
+    //
+    // The send would:
+    //   1. Derive the sender account from NANO_WALLET_SEED
+    //   2. Fetch the sender's frontier block from the Nano node
+    //   3. Build a send block to NANOGPT_NANO_DEPOSIT_ADDRESS for rawEstimated
+    //   4. Sign the block with the private key derived from NANO_WALLET_SEED
+    //   5. Broadcast the block to the network via NANO_NODE_RPC_URL
+    //   6. Record the resulting block hash as sent_tx_hash
+    //
+    // For now: fail explicitly so this boundary is visible.
+
+    const nanoSendNote =
+      "Nano send implementation requires the nanocurrency library and wallet RPC integration. " +
+      "NANO_WALLET_SEED and NANO_NODE_RPC_URL are configured but the send is not yet implemented. " +
+      "Next step: implement send block construction, signing, and broadcast.";
+
+    console.warn(`[topup-executor:nano_xno_deposit] nano_send_failed (not yet implemented) — job ${job.id}`);
+
+    envelope.error_code = "nano_send_failed";
+    envelope.note = nanoSendNote;
+    envelope.xno!.reconciliation_status = "skipped";
+    envelope.xno!.reconciliation_note = "Send step not yet implemented";
+
+    return {
+      success: false,
+      error_code: "nano_send_failed",
+      error_message: "Nano send not yet implemented",
+      response_json: JSON.stringify(envelope)
+    };
+
+    // ── STEP 5: Trigger receive on NanoGPT side ───────────────────────────────
+    // (reached only after a successful send — implementation pending above)
+    //
+    // POST https://nano-gpt.com/api/receive-nano
+    // NanoGPT scans for pending blocks on the deposit address and credits the account.
+    //
+    // const afterResult = await callReceiveNano(this.apiKey);
+    // envelope.xno!.receive_nano_response_after = afterResult.data;
+    // envelope.xno!.balance_after_raw = afterResult.data?.balance ?? null;
+    // envelope.xno!.received_blocks = afterResult.data?.receivedBlocks ?? [];
+    //
+    // ── STEP 6: Reconcile ─────────────────────────────────────────────────────
+    // const balBefore = BigInt(envelope.xno!.balance_before_raw ?? "0");
+    // const balAfter  = BigInt(afterResult.data?.balance ?? "0");
+    //
+    // if (balAfter > balBefore) {
+    //   envelope.xno!.reconciliation_status = "confirmed";
+    //   envelope.amount_confirmed = job.amount_usd;
+    //   return { success: true, error_code: null, error_message: null, ... };
+    // } else if (afterResult.data?.receivedBlocks.length) {
+    //   envelope.xno!.reconciliation_status = "unconfirmed";
+    //   // blocks received but balance string not yet updated — treat as ok
+    // } else {
+    //   envelope.xno!.reconciliation_status = "failed";
+    //   return { success: false, error_code: "reconciliation_failed", ... };
+    // }
+  }
+}
+
+// ── Factory ───────────────────────────────────────────────────────────────────
 //
 // Decision tree:
-//   1. If NANOGPT_BASE_URL + NANOGPT_API_KEY are set → NanoGptDirectTopupExecutor
-//      (uses NANOGPT_TOPUP_BASE_URL / NANOGPT_TOPUP_API_KEY if present, falls back to shared creds)
-//   2. Otherwise → NotConfiguredExecutor (fails clearly — never pretends success)
+//   1. NANOGPT_BASE_URL + NANOGPT_API_KEY set → NanoGptXnoDepositExecutor
+//      (the correct flow for adding NanoGPT credit via XNO)
+//   2. Otherwise → NotConfiguredExecutor (explicit failure, never pretends success)
+//
+// NanoGptXnoDepositExecutor will itself fail at step 1 or 3 if the optional
+// deposit-address / wallet secrets are not configured, with clear error codes.
+//
+// NanoGptDirectTopupExecutor is not the default — it hit HTTP 404 at /topup.
+// It can be instantiated explicitly if NanoGPT adds a direct credit API later.
 
 export function createDefaultExecutor(): PaymentExecutor {
   const baseUrl = (
     process.env.NANOGPT_TOPUP_BASE_URL ?? process.env.NANOGPT_BASE_URL ?? ""
   ).replace(/\/$/, "");
   const apiKey = process.env.NANOGPT_TOPUP_API_KEY ?? process.env.NANOGPT_API_KEY ?? "";
-  const topupPath = process.env.NANOGPT_TOPUP_PATH ?? "/topup";
 
   if (!baseUrl || !apiKey) {
-    console.warn("[topup-executor] credentials not configured — using NotConfiguredExecutor (no payment will be made)");
+    console.warn("[topup-executor] credentials not configured — using NotConfiguredExecutor");
     return new NotConfiguredExecutor();
   }
 
-  console.log(`[topup-executor] using NanoGptDirectTopupExecutor → ${baseUrl}${topupPath}`);
-  return new NanoGptDirectTopupExecutor(baseUrl, apiKey, topupPath);
+  const depositAddress = process.env.NANOGPT_NANO_DEPOSIT_ADDRESS ?? null;
+  const walletSeed = process.env.NANO_WALLET_SEED ?? null;
+  const nanoNodeRpcUrl = process.env.NANO_NODE_RPC_URL ?? null;
+
+  console.log(
+    `[topup-executor] using NanoGptXnoDepositExecutor — deposit_address=${depositAddress ? "set" : "NOT SET"} wallet_seed=${walletSeed ? "set" : "NOT SET"} node_rpc=${nanoNodeRpcUrl ? "set" : "NOT SET"}`
+  );
+
+  return new NanoGptXnoDepositExecutor({ apiKey, depositAddress, walletSeed, nanoNodeRpcUrl });
 }
 
 // ── Core job execution (provider-agnostic orchestration) ──────────────────────
-//
-// Handles the state machine transitions regardless of which executor is used:
-//   pending → processing → succeeded | failed
-//
-// Every execution writes an attempt row with:
-//   - executor name
-//   - full response_json envelope (endpoint_url, http_status, error_code, tx_hash, raw)
-//   - error_message (null on success)
-//
-// Returns the attempt and final status for the caller to include in API responses.
 
 export async function executeTopupJob(
   deps: AppDeps,
@@ -311,37 +569,27 @@ export async function executeTopupJob(
 ): Promise<{ attempt: ProviderTopupAttempt; final_status: "succeeded" | "failed" }> {
   const nowIso = deps.now().toISOString();
 
-  await deps.repositories.providerTopupJobs.updateStatus(
-    job.id,
-    "processing",
-    null,
-    null,
-    nowIso
-  );
+  await deps.repositories.providerTopupJobs.updateStatus(job.id, "processing", null, null, nowIso);
 
   let result: TopupExecutionResult;
   try {
     result = await executor.execute(job);
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
-    const envelope: TopupResponseEnvelope = {
-      executor: executor.name,
-      endpoint_url: executor.endpointDescription,
-      http_status: null,
-      job_id: job.id,
-      amount_usd: job.amount_usd,
-      error_code: "network_error",
-      tx_hash: null,
-      status_from_provider: null,
-      amount_confirmed: null,
-      raw: null,
-      note: `Unhandled executor error: ${errMsg}`
-    };
     result = {
       success: false,
       error_code: "network_error",
       error_message: errMsg,
-      response_json: JSON.stringify(envelope)
+      response_json: JSON.stringify({
+        executor: executor.name,
+        endpoint_url: executor.endpointDescription,
+        http_status: null,
+        job_id: job.id,
+        amount_usd: job.amount_usd,
+        error_code: "network_error",
+        note: `Unhandled executor error: ${errMsg}`,
+        tx_hash: null, status_from_provider: null, amount_confirmed: null, raw: null
+      } satisfies TopupResponseEnvelope)
     };
   }
 
@@ -360,11 +608,7 @@ export async function executeTopupJob(
 
   await deps.repositories.providerTopupAttempts.insert(attempt);
   await deps.repositories.providerTopupJobs.updateStatus(
-    job.id,
-    finalStatus,
-    finishedAt,
-    result.error_message,
-    finishedAt
+    job.id, finalStatus, finishedAt, result.error_message, finishedAt
   );
 
   console.log(`[topup-executor] job ${job.id} → ${finalStatus} via ${executor.name} (error_code=${result.error_code ?? "none"})`);

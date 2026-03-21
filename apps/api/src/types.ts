@@ -239,14 +239,20 @@ export type TopupExecutor =
   | "stub"
   | "not_configured"
   | "nano_direct"
-  | "nano_to";
+  | "nano_to"
+  | "nano_xno_deposit";
 
 export type TopupErrorCode =
   | "endpoint_not_found"
   | "auth_error"
   | "network_error"
   | "provider_rejected"
-  | "executor_not_configured";
+  | "executor_not_configured"
+  | "deposit_address_not_configured"
+  | "nano_wallet_not_configured"
+  | "nano_send_failed"
+  | "receive_nano_failed"
+  | "reconciliation_failed";
 
 export interface ProviderBalanceSnapshot {
   id: string;

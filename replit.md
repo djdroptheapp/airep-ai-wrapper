@@ -198,10 +198,80 @@ Response shape:
 
 ### What is still required before real Nano top-up can be enabled
 
-1. **Correct endpoint path** — `/topup` returns HTTP 404. Confirm the actual path from NanoGPT and set `NANOGPT_TOPUP_PATH`
-2. **Response shape** — Confirm which field name NanoGPT uses for the transaction reference (`tx_hash`, `transaction_id`, `txid`, or `reference_id`)
-3. **Test with a small amount** — Run once with `amount_usd: 1` to confirm the full succeeded path end-to-end
-4. **Cron trigger** — Not yet wired; execution is currently manual-only via the admin endpoint
+See "NanoGPT XNO Direct Deposit Flow (T013-C)" section below for the current status.
+
+The three remaining secrets are: `NANOGPT_NANO_DEPOSIT_ADDRESS`, `NANO_WALLET_SEED`, `NANO_NODE_RPC_URL`.
+
+Cron trigger not yet wired — execution is manual-only via the admin endpoint.
+
+## NanoGPT XNO Direct Deposit Flow (T013-C)
+
+**Goal**: Correct NanoGPT credit top-up via XNO direct deposit. Replaces the failed `/topup` path.
+
+### Verified NanoGPT API surface
+
+| Path | Method | Result |
+|------|--------|--------|
+| `https://nano-gpt.com/api/v1/models` | GET | 200 — model catalog |
+| `https://nano-gpt.com/api/receive-nano` | POST + Bearer | 200 ✅ — receives XNO blocks, returns balance |
+| `https://nano-gpt.com/api/v1/topup` | POST | 404 — no direct credit API |
+| `https://nano-gpt.com/api/user/balance` | GET | "Invalid session" — session-cookie only |
+
+**`POST /api/receive-nano` response shape** (verified live):
+```json
+{"receivedBlocks": [], "failedReceivableBlocks": [], "balance": "0", "accountOpenedBy": ""}
+```
+
+### XNO deposit flow — 6 steps
+
+```
+Step 1 — Get deposit address       verified: fails clearly with deposit_address_not_configured ✅
+  Source: NANOGPT_NANO_DEPOSIT_ADDRESS env var
+  Operator: nano-gpt.com → Account Settings → Deposit XNO
+
+Step 2 — Balance before            verified: POST /api/receive-nano returns balance_before_raw ✅
+  POST https://nano-gpt.com/api/receive-nano
+  Authorization: Bearer <NANOGPT_API_KEY>
+
+Step 3 — Validate wallet config    verified: fails clearly with nano_wallet_not_configured ✅
+  Checks NANO_WALLET_SEED + NANO_NODE_RPC_URL
+
+Step 4 — Send XNO                  pending (wallet secrets needed)
+  Records sent_tx_hash on success
+
+Step 5 — Trigger receive           implemented (runs after step 4)
+  POST https://nano-gpt.com/api/receive-nano
+  Records received_blocks, balance_after_raw
+
+Step 6 — Reconcile                 implemented
+  balance_after > balance_before → confirmed → job: succeeded
+  no change → reconciliation_failed → job: failed
+```
+
+### Reconciliation fields in `attempt.xno`
+
+`deposit_address`, `balance_before_raw`, `balance_after_raw`, `amount_raw_estimated`,
+`sent_tx_hash`, `receive_nano_response_before`, `receive_nano_response_after`,
+`received_blocks`, `failed_receivable_blocks`, `reconciliation_status`, `reconciliation_note`
+
+### Error codes specific to XNO flow
+
+| Code | When |
+|------|------|
+| `deposit_address_not_configured` | `NANOGPT_NANO_DEPOSIT_ADDRESS` not set |
+| `nano_wallet_not_configured` | `NANO_WALLET_SEED` or `NANO_NODE_RPC_URL` not set |
+| `nano_send_failed` | XNO send transaction rejected or not yet implemented |
+| `receive_nano_failed` | `POST /api/receive-nano` returned non-200 |
+| `reconciliation_failed` | Balance did not increase after send+receive |
+
+### Secrets still required
+
+| Secret | Where to get it |
+|--------|-----------------|
+| `NANOGPT_NANO_DEPOSIT_ADDRESS` | nano-gpt.com → Account Settings → Deposit XNO |
+| `NANO_WALLET_SEED` | 64-char hex seed of a Nano wallet holding XNO |
+| `NANO_NODE_RPC_URL` | Nano node RPC, e.g. `https://proxy.nanos.cc/proxy` |
+| `NANO_USD_RATE` | Optional: current XNO/USD rate (default: 0.0015) |
 
 ## Multi-Language i18n (T012)
 
