@@ -48,6 +48,9 @@ function createFakeDatabaseRepositories(): DatabaseRepositories {
     conversations: {
       async upsert() {}
     },
+    messages: {
+      async insert() {}
+    },
     usageEvents: {
       async exists() {
         return false;

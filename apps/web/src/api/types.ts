@@ -4,6 +4,7 @@ export interface Model {
   supports_stream: boolean;
   tier: string;
   availability: "active" | "inactive";
+  min_plan: "free" | "paid";
 }
 
 export type CapState = "normal" | "soft_warning" | "downgraded" | "hard_stop";
@@ -13,6 +14,8 @@ export interface UsageState {
   usage_percent: number;
   cap_state: CapState;
   reset_at: string;
+  messages_used: number | null;
+  messages_quota: number | null;
 }
 
 export interface Entitlement {
@@ -45,25 +48,16 @@ export interface SessionResponse {
   usage_state: UsageState;
 }
 
-export interface BrainstormInput {
-  topic: string;
-  goal: string;
-  context: string;
-  constraints: string;
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
-export interface BrainstormSections {
-  problem_reframe: string;
-  idea_list: string[];
-  top_3: string[];
-  next_steps: string[];
-}
-
-export interface BrainstormResultEvent {
-  sections: BrainstormSections;
-  model_id: string;
+export interface ChatUsageEvent {
   actual_cost_usd: number;
   estimated_cost_usd: number;
+  model_id: string;
+  conversation_id: string;
 }
 
 export interface ApiError {

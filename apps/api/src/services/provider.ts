@@ -1,4 +1,4 @@
-import type { AppDeps, ProviderResponse } from "../types.js";
+import type { ProviderResponse, StreamChatOptions } from "../types.js";
 
 const MODEL_MAP: Record<string, string> = {
   "nano-basic": "auto-model-basic",
@@ -21,7 +21,8 @@ async function callNanoGpt(
   baseUrl: string,
   apiKey: string,
   nanoModelId: string,
-  messages: Array<{ role: string; content: string }>
+  messages: Array<{ role: string; content: string }>,
+  onChunk?: (chunk: string) => void
 ): Promise<ProviderResponse> {
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
@@ -80,7 +81,10 @@ async function callNanoGpt(
       }
 
       const delta = chunk.choices?.[0]?.delta?.content;
-      if (delta) contentChunks.push(delta);
+      if (delta) {
+        contentChunks.push(delta);
+        onChunk?.(delta);
+      }
 
       if (chunk.x_nanogpt_pricing) {
         const p = chunk.x_nanogpt_pricing;
@@ -101,7 +105,7 @@ async function callNanoGpt(
   };
 }
 
-export function createProvider(): AppDeps["provider"] {
+export function createProvider(): { streamChat: (options: StreamChatOptions) => Promise<ProviderResponse> } {
   const baseUrl = process.env.NANOGPT_BASE_URL?.replace(/\/$/, "") ?? "";
   const apiKey = process.env.NANOGPT_API_KEY ?? "";
 
@@ -110,9 +114,9 @@ export function createProvider(): AppDeps["provider"] {
   }
 
   return {
-    async streamChat({ modelId, messages }): Promise<ProviderResponse> {
-      const nanoModelId = resolveNanoGptModel(modelId);
-      return callNanoGpt(baseUrl, apiKey, nanoModelId, messages);
+    async streamChat(options: StreamChatOptions): Promise<ProviderResponse> {
+      const nanoModelId = resolveNanoGptModel(options.modelId);
+      return callNanoGpt(baseUrl, apiKey, nanoModelId, options.messages, options.onChunk);
     }
   };
 }

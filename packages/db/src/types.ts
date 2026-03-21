@@ -68,6 +68,29 @@ export interface ModelPricingSnapshotRow {
   fetched_at: string;
 }
 
+export interface ConversationRow {
+  id: string;
+  user_id: string;
+  title: string;
+  default_model_id: string;
+  last_message_at: string;
+  deleted_at: string | null;
+}
+
+export interface MessageRow {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  role: string;
+  content: string;
+  model_id: string;
+  request_id: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  created_at: string;
+  deleted_at: string | null;
+}
+
 export interface UsersRepository {
   findById(id: string): Promise<UserRow | null>;
   findByInstallId(installId: string): Promise<UserRow | null>;
@@ -105,23 +128,19 @@ export interface ModelPricingSnapshotsRepository {
   upsert(snapshot: ModelPricingSnapshotRow): Promise<void>;
 }
 
-export interface ConversationRow {
-  id: string;
-  user_id: string;
-  title: string;
-  default_model_id: string;
-  last_message_at: string;
-  deleted_at: string | null;
-}
-
 export interface ConversationsRepository {
   upsert(conversation: ConversationRow): Promise<void>;
+}
+
+export interface MessagesRepository {
+  insert(message: MessageRow): Promise<void>;
 }
 
 export interface DatabaseRepositories {
   users: UsersRepository;
   entitlements: EntitlementsRepository;
   conversations: ConversationsRepository;
+  messages: MessagesRepository;
   usageEvents: UsageEventsRepository;
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;

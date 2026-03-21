@@ -1,0 +1,98 @@
+import { useEffect, useRef } from "react";
+import { useChatStore } from "../store/chat.ts";
+
+function TypingDots() {
+  return (
+    <div className="flex items-center gap-1 px-4 py-3">
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="w-1.5 h-1.5 rounded-full bg-nx-muted animate-bounce"
+          style={{ animationDelay: `${i * 0.15}s`, animationDuration: "0.9s" }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function parseContent(content: string): string {
+  return content
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    .replace(/\n/g, "<br/>");
+}
+
+export default function MessageList() {
+  const messages = useChatStore((s) => s.messages);
+  const streamingContent = useChatStore((s) => s.streamingContent);
+  const phase = useChatStore((s) => s.phase);
+  const mode = useChatStore((s) => s.mode);
+  const errorMessage = useChatStore((s) => s.errorMessage);
+  const errorCode = useChatStore((s) => s.errorCode);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, streamingContent, phase]);
+
+  const isEmpty = messages.length === 0 && phase === "idle";
+
+  if (isEmpty) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-6 select-none">
+        <p className="text-nx-muted text-sm text-center leading-relaxed max-w-xs">
+          {mode === "brainstorm"
+            ? "描述你想腦力激盪的主題，AI 會先提問澄清，再輸出結構化的想法。"
+            : "開始對話。"}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
+      {messages.map((msg, i) => (
+        <div
+          key={i}
+          className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+        >
+          {msg.role === "user" ? (
+            <div className="max-w-[80%] bg-nx-accent/20 border border-nx-accent/30 text-nx-fg rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed">
+              {msg.content}
+            </div>
+          ) : (
+            <div
+              className="max-w-[85%] text-nx-fg text-sm leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: parseContent(msg.content) }}
+            />
+          )}
+        </div>
+      ))}
+
+      {phase === "streaming" && (
+        <div className="flex justify-start">
+          {streamingContent ? (
+            <div
+              className="max-w-[85%] text-nx-fg text-sm leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: parseContent(streamingContent) }}
+            />
+          ) : (
+            <TypingDots />
+          )}
+        </div>
+      )}
+
+      {phase === "error" && (
+        <div className="flex justify-start">
+          <div className="max-w-[85%] text-red-400 text-sm bg-red-950/40 border border-red-900/40 rounded-xl px-4 py-3">
+            {errorCode === "quota_exceeded"
+              ? "本月免費額度已用完（5 則訊息）。"
+              : errorMessage ?? "發生錯誤，請重試。"}
+          </div>
+        </div>
+      )}
+
+      <div ref={bottomRef} />
+    </div>
+  );
+}

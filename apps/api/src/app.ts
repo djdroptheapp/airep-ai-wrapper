@@ -9,6 +9,8 @@ import { getUsageState } from "./services/cost-control.js";
 import { createRuntimeDeps } from "./runtime.js";
 import { DEFAULT_PRICING_SNAPSHOTS, computeUsdCost } from "./config/pricing.js";
 import {
+  BRAINSTORM_CLARIFY_PROMPT,
+  BRAINSTORM_FORCE_PROMPT,
   buildBrainstormMessages,
   parseBrainstormResponse,
   type BrainstormSections
@@ -18,14 +20,17 @@ import type {
   AppEnv,
   Conversation,
   Entitlement,
-  Message,
+  ModelDefinition,
   PricingSnapshot,
   UsageEvent,
+  UsageState,
   User
 } from "./types.js";
 
 const WEB_DIST =
   process.env.WEB_DIST_PATH ?? path.resolve(process.cwd(), "../web/dist");
+
+const FREE_QUOTA = 5;
 
 const sessionSchema = z.object({
   install_id: z.string().min(1),
@@ -36,13 +41,13 @@ const sessionSchema = z.object({
 const chatSchema = z.object({
   conversation_id: z.string().optional(),
   model_id: z.string().optional(),
-  stream: z.boolean(),
+  mode: z.enum(["chat", "brainstorm"]).optional().default("chat"),
   messages: z.array(
     z.object({
-      role: z.string().min(1),
+      role: z.enum(["user", "assistant"]),
       content: z.string().min(1)
     })
-  )
+  ).min(1)
 });
 
 const brainstormSchema = z.object({
@@ -60,7 +65,28 @@ async function currentUsageEvents(deps: AppDeps, userId: string): Promise<UsageE
   return deps.repositories.usageEvents.getByUserId(userId);
 }
 
-async function getAllowedModels(env: AppEnv, deps: AppDeps, userId: string) {
+function countMonthlyMessages(events: UsageEvent[], now: Date): number {
+  const startOfMonth = new Date(now);
+  startOfMonth.setDate(1);
+  startOfMonth.setHours(0, 0, 0, 0);
+  return events.filter(
+    (e) => e.status === "success" && new Date(e.created_at) >= startOfMonth
+  ).length;
+}
+
+function getModelsForPlan(deps: AppDeps, planId: string): ModelDefinition[] {
+  const isFree = planId === "free";
+  return deps.models.filter(
+    (m) => m.availability === "active" && (!isFree || m.min_plan === "free")
+  );
+}
+
+async function getAllowedModels(
+  env: AppEnv,
+  deps: AppDeps,
+  userId: string,
+  planId: string
+): Promise<ModelDefinition[]> {
   const usageState = getUsageState(
     env,
     await currentUsageEvents(deps, userId),
@@ -71,7 +97,53 @@ async function getAllowedModels(env: AppEnv, deps: AppDeps, userId: string) {
     return deps.models.filter((model) => model.id === env.DEFAULT_FALLBACK_MODEL_ID);
   }
 
-  return deps.models.filter((model) => model.availability === "active");
+  return getModelsForPlan(deps, planId);
+}
+
+function buildUsageState(
+  base: Omit<UsageState, "messages_used" | "messages_quota">,
+  allEvents: UsageEvent[],
+  now: Date,
+  planId: string
+): UsageState {
+  const isFree = planId === "free";
+  return {
+    ...base,
+    messages_used: isFree ? countMonthlyMessages(allEvents, now) : null,
+    messages_quota: isFree ? FREE_QUOTA : null
+  };
+}
+
+async function resolvePricingSnapshot(
+  deps: AppDeps,
+  modelId: string
+): Promise<PricingSnapshot> {
+  let snap = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
+  const hasZeroPrices =
+    !snap ||
+    (Number(snap.input_cost_per_1m) === 0 && Number(snap.output_cost_per_1m) === 0);
+
+  if (hasZeroPrices) {
+    const defaults = DEFAULT_PRICING_SNAPSHOTS[modelId];
+    const seeded: PricingSnapshot = defaults
+      ? { ...defaults, fetched_at: deps.now().toISOString() }
+      : {
+          id: `price_${modelId}`,
+          provider: "nanogpt",
+          model_id: modelId,
+          input_cost_per_1m: 0.15,
+          output_cost_per_1m: 0.60,
+          reasoning_cost_per_1m: 0,
+          effective_from: deps.now().toISOString(),
+          effective_to: null,
+          fetched_at: deps.now().toISOString()
+        };
+    await deps.repositories.modelPricingSnapshots.upsert(seeded);
+    snap = seeded;
+  }
+
+  if (!snap) throw new Error(`No pricing snapshot available for model ${modelId}`);
+  return snap;
 }
 
 function requireAuth(env: AppEnv, deps: AppDeps) {
@@ -111,8 +183,8 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     DATABASE_URL: process.env.DATABASE_URL,
     APP_JWT_SECRET: process.env.APP_JWT_SECRET ?? "dev-secret",
     APP_SESSION_TTL_SECONDS: Number(process.env.APP_SESSION_TTL_SECONDS ?? "3600"),
-    DEFAULT_MODEL_ID: process.env.DEFAULT_MODEL_ID ?? "nano-basic",
-    DEFAULT_FALLBACK_MODEL_ID: process.env.DEFAULT_FALLBACK_MODEL_ID ?? "nano-basic",
+    DEFAULT_MODEL_ID: process.env.DEFAULT_MODEL_ID ?? "kimi-k2.5:cloud",
+    DEFAULT_FALLBACK_MODEL_ID: process.env.DEFAULT_FALLBACK_MODEL_ID ?? "kimi-k2.5:cloud",
     DEFAULT_MONTHLY_COST_BUDGET_USD: Number(
       process.env.DEFAULT_MONTHLY_COST_BUDGET_USD ?? "10"
     ),
@@ -169,10 +241,10 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     if (!entitlement) {
       entitlement = {
         user_id: user.id,
-        plan_id: "pro_monthly",
+        plan_id: "free",
         status: "active",
-        will_renew: true,
-        expires_at: new Date(deps.now().getTime() + 30 * 86400000).toISOString(),
+        will_renew: false,
+        expires_at: "9999-12-31T23:59:59.000Z",
         grace_until: null,
         synced_at: deps.now().toISOString(),
         rc_event_id: null,
@@ -181,11 +253,11 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       await deps.repositories.entitlements.upsert(entitlement);
     }
 
-    const usageState = getUsageState(
-      env,
-      await currentUsageEvents(deps, user.id),
-      deps.now().toISOString()
-    );
+    const planId = entitlement.plan_id;
+    const allEvents = await currentUsageEvents(deps, user.id);
+    const baseUsageState = getUsageState(env, allEvents, deps.now().toISOString());
+    const usageState = buildUsageState(baseUsageState, allEvents, deps.now(), planId);
+
     const accessToken = signSessionToken(env, {
       sub: user.id,
       install_id: user.install_id
@@ -195,25 +267,28 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       access_token: accessToken,
       user,
       entitlements: entitlement,
-      allowed_models: await getAllowedModels(env, deps, user.id),
+      allowed_models: await getAllowedModels(env, deps, user.id, planId),
       usage_state: usageState
     });
   });
 
   app.get("/models", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
+    const entitlement = await deps.repositories.entitlements.getByUserId(user.id);
+    const planId = entitlement?.plan_id ?? "free";
     res.json({
       default_model: env.DEFAULT_MODEL_ID,
-      models: await getAllowedModels(env, deps, user.id)
+      models: await getAllowedModels(env, deps, user.id, planId)
     });
   });
 
   app.get("/usage/me", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {
-    const usageState = getUsageState(
-      env,
-      await currentUsageEvents(deps, req.currentUser!.id),
-      deps.now().toISOString()
-    );
+    const user = req.currentUser!;
+    const entitlement = await deps.repositories.entitlements.getByUserId(user.id);
+    const planId = entitlement?.plan_id ?? "free";
+    const allEvents = await currentUsageEvents(deps, user.id);
+    const baseUsageState = getUsageState(env, allEvents, deps.now().toISOString());
+    const usageState = buildUsageState(baseUsageState, allEvents, deps.now(), planId);
     res.json(usageState);
   });
 
@@ -286,12 +361,10 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     }
 
     const user = req.currentUser!;
-    const usageState = getUsageState(
-      env,
-      await currentUsageEvents(deps, user.id),
-      deps.now().toISOString()
-    );
-    if (usageState.cap_state === "hard_stop") {
+    const allEvents = await currentUsageEvents(deps, user.id);
+    const baseUsageState = getUsageState(env, allEvents, deps.now().toISOString());
+
+    if (baseUsageState.cap_state === "hard_stop") {
       res.status(403).json({
         code: "hard_cap_reached",
         message: "Monthly usage budget reached"
@@ -299,67 +372,90 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       return;
     }
 
-    const requestedModel = parsed.data.model_id ?? env.DEFAULT_MODEL_ID;
-    const modelId =
-      usageState.cap_state === "downgraded" ? env.DEFAULT_FALLBACK_MODEL_ID : requestedModel;
-    const conversationId = parsed.data.conversation_id ?? crypto.randomUUID();
-    if (!deps.store.conversations.has(conversationId)) {
-      const conversation: Conversation = {
-        id: conversationId,
-        user_id: user.id,
-        title: "New conversation",
-        default_model_id: modelId,
-        last_message_at: deps.now().toISOString(),
-        deleted_at: null
-      };
-      await deps.repositories.conversations.upsert(conversation);
+    const entitlement = await deps.repositories.entitlements.getByUserId(user.id);
+    const planId = entitlement?.plan_id ?? "free";
+    const isFree = planId === "free";
+
+    if (isFree) {
+      const monthCount = countMonthlyMessages(allEvents, deps.now());
+      if (monthCount >= FREE_QUOTA) {
+        res.status(403).json({
+          code: "quota_exceeded",
+          message: "已達本月免費額度（5 則訊息）"
+        });
+        return;
+      }
     }
 
-    const providerResult = await deps.provider.streamChat({
-      modelId,
-      messages: parsed.data.messages
+    const freeDefaultModel = "kimi-k2.5:cloud";
+    const requestedModel = parsed.data.model_id ?? (isFree ? freeDefaultModel : env.DEFAULT_MODEL_ID);
+    const modelId =
+      baseUsageState.cap_state === "downgraded"
+        ? env.DEFAULT_FALLBACK_MODEL_ID
+        : requestedModel;
+
+    const allowedForUser = getModelsForPlan(deps, planId).map((m) => m.id);
+    if (!allowedForUser.includes(modelId)) {
+      res.status(403).json({
+        code: "model_not_allowed",
+        message: isFree
+          ? "免費方案僅支援 Kimi K2.5 模型"
+          : "此模型不在您的方案內"
+      });
+      return;
+    }
+
+    const conversationId = parsed.data.conversation_id ?? crypto.randomUUID();
+
+    await deps.repositories.conversations.upsert({
+      id: conversationId,
+      user_id: user.id,
+      title: parsed.data.messages[0]?.content?.slice(0, 60) ?? "New conversation",
+      default_model_id: modelId,
+      last_message_at: deps.now().toISOString(),
+      deleted_at: null
     });
 
-    // Resolve pricing snapshot — seed defaults if missing or all-zero
-    let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
-    const hasZeroPrices =
-      !pricingSnapshot ||
-      (Number(pricingSnapshot.input_cost_per_1m) === 0 &&
-        Number(pricingSnapshot.output_cost_per_1m) === 0);
+    const mode = parsed.data.mode;
+    const userMessages = parsed.data.messages;
+    let messagesForProvider: Array<{ role: string; content: string }> = [...userMessages];
 
-    if (hasZeroPrices) {
-      const defaults = DEFAULT_PRICING_SNAPSHOTS[modelId];
-      const seeded: PricingSnapshot = defaults
-        ? { ...defaults, fetched_at: deps.now().toISOString() }
-        : {
-            id: `price_${modelId}`,
-            provider: "nanogpt",
-            model_id: modelId,
-            input_cost_per_1m: 0.15,
-            output_cost_per_1m: 0.60,
-            reasoning_cost_per_1m: 0,
-            effective_from: deps.now().toISOString(),
-            effective_to: null,
-            fetched_at: deps.now().toISOString()
-          };
-      await deps.repositories.modelPricingSnapshots.upsert(seeded);
-      pricingSnapshot = seeded;
+    if (mode === "brainstorm") {
+      const userTurnCount = userMessages.filter((m) => m.role === "user").length;
+      const systemContent = userTurnCount >= 3 ? BRAINSTORM_FORCE_PROMPT : BRAINSTORM_CLARIFY_PROMPT;
+      messagesForProvider = [{ role: "system", content: systemContent }, ...userMessages];
     }
 
-    if (!pricingSnapshot) {
-      throw new Error(`No pricing snapshot available for model ${modelId}`);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+
+    let providerResult: Awaited<ReturnType<typeof deps.provider.streamChat>>;
+    try {
+      providerResult = await deps.provider.streamChat({
+        modelId,
+        messages: messagesForProvider,
+        onChunk: (chunk) => {
+          res.write(`event: delta\ndata: ${JSON.stringify({ content: chunk })}\n\n`);
+        }
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unknown provider error";
+      res.write(`event: error\ndata: ${JSON.stringify({ code: "provider_error", message })}\n\n`);
+      res.end();
+      return;
     }
 
-    // NanoGPT bills in XNO — cost fields are always 0 in USD.
-    // Fall back to token-based USD estimation using the pricing snapshot.
-    const providerCostUsd = providerResult.actualCostUsd;
-    const hasProviderCost = providerCostUsd > 0;
+    const pricingSnapshot = await resolvePricingSnapshot(deps, modelId);
+
+    const hasProviderCost = providerResult.actualCostUsd > 0;
     const estimatedCostUsd = hasProviderCost
       ? providerResult.estimatedCostUsd
       : computeUsdCost(providerResult.promptTokens, providerResult.completionTokens, pricingSnapshot);
-    const actualCostUsd = hasProviderCost ? providerCostUsd : estimatedCostUsd;
+    const actualCostUsd = hasProviderCost ? providerResult.actualCostUsd : estimatedCostUsd;
 
-    const usageEvent: UsageEvent = {
+    await deps.repositories.usageEvents.upsert({
       request_id: idempotencyKey,
       user_id: user.id,
       conversation_id: conversationId,
@@ -369,11 +465,10 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       completion_tokens: providerResult.completionTokens,
       estimated_cost_usd: estimatedCostUsd,
       actual_cost_usd: actualCostUsd,
-      cap_state: usageState.cap_state,
+      cap_state: baseUsageState.cap_state,
       error_code: null,
       created_at: deps.now().toISOString()
-    };
-    await deps.repositories.usageEvents.upsert(usageEvent);
+    });
 
     await deps.repositories.costLedger.insert({
       usage_event_id: idempotencyKey,
@@ -385,23 +480,7 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       created_at: deps.now().toISOString()
     });
 
-    for (const message of parsed.data.messages) {
-      const userMessage: Message = {
-        id: crypto.randomUUID(),
-        conversation_id: conversationId,
-        user_id: user.id,
-        role: message.role === "assistant" ? "assistant" : "user",
-        content: message.content,
-        model_id: modelId,
-        request_id: idempotencyKey,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        created_at: deps.now().toISOString(),
-        deleted_at: null
-      };
-      deps.store.messages.push(userMessage);
-    }
-    deps.store.messages.push({
+    await deps.repositories.messages.insert({
       id: crypto.randomUUID(),
       conversation_id: conversationId,
       user_id: user.id,
@@ -415,19 +494,15 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       deleted_at: null
     });
 
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.write(`event: delta\n`);
-    res.write(`data: ${JSON.stringify({ content: providerResult.content })}\n\n`);
-    res.write(`event: usage\n`);
     res.write(
-      `data: ${JSON.stringify({
+      `event: usage\ndata: ${JSON.stringify({
         actual_cost_usd: actualCostUsd,
         estimated_cost_usd: estimatedCostUsd,
-        model_id: modelId
+        model_id: modelId,
+        conversation_id: conversationId
       })}\n\n`
     );
-    res.write(`event: done\n`);
-    res.write(`data: ${JSON.stringify({ request_id: idempotencyKey })}\n\n`);
+    res.write(`event: done\ndata: ${JSON.stringify({ request_id: idempotencyKey, conversation_id: conversationId })}\n\n`);
     res.end();
   });
 
@@ -491,43 +566,15 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         return;
       }
 
-      let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
-      const hasZeroPrices =
-        !pricingSnapshot ||
-        (Number(pricingSnapshot.input_cost_per_1m) === 0 &&
-          Number(pricingSnapshot.output_cost_per_1m) === 0);
+      const pricingSnapshot = await resolvePricingSnapshot(deps, modelId);
 
-      if (hasZeroPrices) {
-        const defaults = DEFAULT_PRICING_SNAPSHOTS[modelId];
-        const seeded: PricingSnapshot = defaults
-          ? { ...defaults, fetched_at: deps.now().toISOString() }
-          : {
-              id: `price_${modelId}`,
-              provider: "nanogpt",
-              model_id: modelId,
-              input_cost_per_1m: 0.15,
-              output_cost_per_1m: 0.60,
-              reasoning_cost_per_1m: 0,
-              effective_from: deps.now().toISOString(),
-              effective_to: null,
-              fetched_at: deps.now().toISOString()
-            };
-        await deps.repositories.modelPricingSnapshots.upsert(seeded);
-        pricingSnapshot = seeded;
-      }
-
-      if (!pricingSnapshot) {
-        throw new Error(`No pricing snapshot available for model ${modelId}`);
-      }
-
-      const providerCostUsd = providerResult.actualCostUsd;
-      const hasProviderCost = providerCostUsd > 0;
+      const hasProviderCost = providerResult.actualCostUsd > 0;
       const estimatedCostUsd = hasProviderCost
         ? providerResult.estimatedCostUsd
         : computeUsdCost(providerResult.promptTokens, providerResult.completionTokens, pricingSnapshot);
-      const actualCostUsd = hasProviderCost ? providerCostUsd : estimatedCostUsd;
+      const actualCostUsd = hasProviderCost ? providerResult.actualCostUsd : estimatedCostUsd;
 
-      const usageEvent: UsageEvent = {
+      await deps.repositories.usageEvents.upsert({
         request_id: idempotencyKey,
         user_id: user.id,
         conversation_id: null,
@@ -540,17 +587,14 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         cap_state: usageState.cap_state,
         error_code: null,
         created_at: deps.now().toISOString()
-      };
-      await deps.repositories.usageEvents.upsert(usageEvent);
+      });
 
       await deps.repositories.costLedger.insert({
         usage_event_id: idempotencyKey,
         pricing_snapshot_id: pricingSnapshot.id,
         cogs_usd: actualCostUsd,
         billable: true,
-        reason: hasProviderCost
-          ? "brainstorm_completion"
-          : "brainstorm_completion_token_estimate",
+        reason: hasProviderCost ? "brainstorm_completion" : "brainstorm_completion_token_estimate",
         currency: "USD",
         created_at: deps.now().toISOString()
       });

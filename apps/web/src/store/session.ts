@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { fetchUsage } from "../api/client.ts";
 import type { User, Entitlement, Model, UsageState } from "../api/types.ts";
 
 interface SessionState {
@@ -17,9 +18,10 @@ interface SessionState {
   }) => void;
   setUsageState: (s: UsageState) => void;
   setEntitlement: (e: Entitlement) => void;
+  refreshUsage: () => Promise<void>;
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+export const useSessionStore = create<SessionState>((set, get) => ({
   token: null,
   user: null,
   entitlement: null,
@@ -29,5 +31,15 @@ export const useSessionStore = create<SessionState>((set) => ({
   setSession: ({ token, user, entitlement, models, usageState }) =>
     set({ token, user, entitlement, models, usageState, bootstrapped: true }),
   setUsageState: (usageState) => set({ usageState }),
-  setEntitlement: (entitlement) => set({ entitlement })
+  setEntitlement: (entitlement) => set({ entitlement }),
+  refreshUsage: async () => {
+    const token = get().token;
+    if (!token) return;
+    try {
+      const usageState = await fetchUsage(token);
+      set({ usageState });
+    } catch {
+      // ignore
+    }
+  }
 }));

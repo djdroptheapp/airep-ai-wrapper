@@ -1,9 +1,9 @@
 import type {
   SessionResponse,
-  BrainstormInput,
-  BrainstormResultEvent,
   UsageState,
-  Entitlement
+  Entitlement,
+  ChatMessage,
+  ChatUsageEvent
 } from "./types.ts";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string) ?? "";
@@ -42,27 +42,37 @@ export async function fetchEntitlement(token: string): Promise<Entitlement> {
   return handleResponse<Entitlement>(res);
 }
 
-export interface BrainstormCallbacks {
-  onHeartbeat: () => void;
-  onResult: (evt: BrainstormResultEvent) => void;
-  onDone: (evt: { request_id: string }) => void;
-  onError: (err: Error) => void;
+export interface StreamChatCallbacks {
+  onChunk: (chunk: string) => void;
+  onUsage: (evt: ChatUsageEvent) => void;
+  onDone: (evt: { request_id: string; conversation_id: string }) => void;
+  onError: (err: Error & { code?: string }) => void;
 }
 
-export async function brainstorm(
+export async function streamChat(
   token: string,
-  input: BrainstormInput,
-  callbacks: BrainstormCallbacks,
+  input: {
+    conversation_id: string;
+    model_id: string;
+    mode: "chat" | "brainstorm";
+    messages: ChatMessage[];
+  },
+  callbacks: StreamChatCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
   const idempotencyKey = crypto.randomUUID();
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}/brainstorm`, {
+    res = await fetch(`${BASE}/chat`, {
       method: "POST",
       headers: { ...authHeaders(token), "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        conversation_id: input.conversation_id,
+        model_id: input.model_id,
+        mode: input.mode,
+        messages: input.messages
+      }),
       signal
     });
   } catch (err) {
@@ -71,7 +81,7 @@ export async function brainstorm(
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
+    const body = await res.json().catch(() => ({ message: `HTTP ${res.status}`, code: "unknown" }));
     callbacks.onError(Object.assign(new Error(body.message), { code: body.code }));
     return;
   }
@@ -105,10 +115,13 @@ export async function brainstorm(
         if (!data) continue;
         try {
           const parsed = JSON.parse(data) as unknown;
-          if (event === "heartbeat") callbacks.onHeartbeat();
-          else if (event === "result") callbacks.onResult(parsed as BrainstormResultEvent);
-          else if (event === "done") callbacks.onDone(parsed as { request_id: string });
-          else if (event === "error") {
+          if (event === "delta") {
+            callbacks.onChunk((parsed as { content: string }).content ?? "");
+          } else if (event === "usage") {
+            callbacks.onUsage(parsed as ChatUsageEvent);
+          } else if (event === "done") {
+            callbacks.onDone(parsed as { request_id: string; conversation_id: string });
+          } else if (event === "error") {
             const e = parsed as { code: string; message: string };
             callbacks.onError(Object.assign(new Error(e.message), { code: e.code }));
           }

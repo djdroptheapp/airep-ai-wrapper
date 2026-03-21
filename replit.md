@@ -1,8 +1,10 @@
-# nano-gpt-wrapper (艾瑞普 AI Wrapper)
+# Nexsphere (艾瑞普 AI Chat)
 
 ## Overview
 
-A full-stack AI chat application that wraps LLM providers with built-in cost controls, usage quotas, and subscription management via RevenueCat.
+**Nexsphere** is a ChatGPT-style chat product powered by NanoGPT. Traditional Chinese UI. Primary features: Chat + Brainstorm mode toggle, true token streaming over SSE, free tier (5 messages/month, kimi-k2.5:cloud only), paid tier (all models), message persistence in PostgreSQL.
+
+**Brand colors**: bg `#1A1B26`, fg `#FFFFE8`, accent `#3D59A1`.
 
 ## Architecture
 

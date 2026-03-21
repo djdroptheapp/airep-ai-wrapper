@@ -4,6 +4,7 @@ import type {
   CostLedgerRow,
   DatabaseRepositories,
   EntitlementRow,
+  MessageRow,
   ModelPricingSnapshotRow,
   RevenueCatWebhookEventRow,
   UsageEventRow,
@@ -135,6 +136,34 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             conversation.default_model_id,
             conversation.last_message_at,
             conversation.deleted_at
+          ]
+        );
+      }
+    },
+    messages: {
+      async insert(message: MessageRow) {
+        await pool.query(
+          `
+            insert into messages (
+              id, conversation_id, user_id, role, content, model_id,
+              request_id, prompt_tokens, completion_tokens, created_at, deleted_at
+            ) values (
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+            )
+            on conflict (id) do nothing
+          `,
+          [
+            message.id,
+            message.conversation_id,
+            message.user_id,
+            message.role,
+            message.content,
+            message.model_id,
+            message.request_id,
+            message.prompt_tokens,
+            message.completion_tokens,
+            message.created_at,
+            message.deleted_at
           ]
         );
       }

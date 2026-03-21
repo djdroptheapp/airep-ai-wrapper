@@ -1,6 +1,16 @@
 import type { PricingSnapshot } from "../types.js";
 
 export const DEFAULT_PRICING_SNAPSHOTS: Record<string, Omit<PricingSnapshot, "fetched_at">> = {
+  "kimi-k2.5:cloud": {
+    id: "price_kimi-k2.5-cloud",
+    provider: "nanogpt",
+    model_id: "kimi-k2.5:cloud",
+    input_cost_per_1m: 0.15,
+    output_cost_per_1m: 0.60,
+    reasoning_cost_per_1m: 0,
+    effective_from: "2025-01-01T00:00:00.000Z",
+    effective_to: null
+  },
   "nano-basic": {
     id: "price_nano-basic",
     provider: "nanogpt",

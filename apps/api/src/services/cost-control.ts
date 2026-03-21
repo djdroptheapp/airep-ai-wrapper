@@ -34,6 +34,8 @@ export function getUsageState(
     estimated_cost_usd,
     usage_percent,
     cap_state,
-    reset_at: nowIso
+    reset_at: nowIso,
+    messages_used: null,
+    messages_quota: null
   };
 }

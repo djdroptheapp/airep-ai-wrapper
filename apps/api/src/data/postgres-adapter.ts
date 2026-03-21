@@ -3,6 +3,7 @@ import type {
   AppRepositories,
   Conversation,
   Entitlement,
+  Message,
   RevenueCatEvent,
   UsageEvent,
   User
@@ -80,6 +81,11 @@ export function adaptDatabaseRepositories(
     conversations: {
       upsert(conversation: Conversation) {
         return repositories.conversations.upsert(conversation);
+      }
+    },
+    messages: {
+      insert(message: Message) {
+        return repositories.messages.insert(message);
       }
     },
     usageEvents: {

@@ -4,6 +4,7 @@ export type UserStatus = "active" | "inactive";
 export type EntitlementStatus = "active" | "inactive" | "grace_period";
 export type CapState = "normal" | "soft_warning" | "downgraded" | "hard_stop";
 export type ModelTier = "default" | "premium";
+export type PlanTier = "free" | "paid";
 
 export interface AppEnv {
   NODE_ENV: string;
@@ -142,6 +143,7 @@ export interface ModelDefinition {
   supports_stream: boolean;
   tier: ModelTier;
   availability: "active" | "disabled";
+  min_plan: PlanTier;
 }
 
 export interface UsageState {
@@ -149,6 +151,8 @@ export interface UsageState {
   usage_percent: number;
   cap_state: CapState;
   reset_at: string;
+  messages_used: number | null;
+  messages_quota: number | null;
 }
 
 export interface InMemoryStore {
@@ -205,10 +209,15 @@ export interface ConversationsRepository {
   upsert(conversation: Conversation): Promise<void>;
 }
 
+export interface MessagesRepository {
+  insert(message: Message): Promise<void>;
+}
+
 export interface AppRepositories {
   users: UsersRepository;
   entitlements: EntitlementsRepository;
   conversations: ConversationsRepository;
+  messages: MessagesRepository;
   usageEvents: UsageEventsRepository;
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;
@@ -223,6 +232,12 @@ export interface ProviderResponse {
   estimatedCostUsd: number;
 }
 
+export interface StreamChatOptions {
+  modelId: string;
+  messages: Array<{ role: string; content: string }>;
+  onChunk?: (chunk: string) => void;
+}
+
 export interface AppDeps {
   mode: "memory" | "postgres";
   store: InMemoryStore;
@@ -230,9 +245,6 @@ export interface AppDeps {
   now: () => Date;
   models: ModelDefinition[];
   provider: {
-    streamChat: (input: {
-      modelId: string;
-      messages: Array<{ role: string; content: string }>;
-    }) => Promise<ProviderResponse>;
+    streamChat: (options: StreamChatOptions) => Promise<ProviderResponse>;
   };
 }
