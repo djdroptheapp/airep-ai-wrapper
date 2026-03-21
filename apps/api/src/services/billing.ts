@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { AppDeps, Entitlement, RevenueCatEvent } from "../types.js";
+import { checkAndMaybeTopUp } from "./balance-monitor.js";
 
 export interface RevenueCatPayload {
   event: {
@@ -54,4 +55,12 @@ export async function projectRevenueCatWebhook(
     cap_override: null
   };
   await deps.repositories.entitlements.upsert(entitlement);
+
+  checkAndMaybeTopUp(deps, "rc_entitlement", {
+    rc_event_id: eventId,
+    user_id: user.id,
+    plan_id: entitlement.plan_id
+  }).catch((err) => {
+    console.error("[billing] balance check after entitlement failed:", err instanceof Error ? err.message : String(err));
+  });
 }

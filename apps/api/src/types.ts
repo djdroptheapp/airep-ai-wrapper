@@ -166,6 +166,9 @@ export interface InMemoryStore {
   pricingSnapshots: Map<string, PricingSnapshot>;
   featureFlags: FeatureFlag[];
   adminControls: AdminControl[];
+  providerBalanceSnapshots: ProviderBalanceSnapshot[];
+  providerTopupJobs: ProviderTopupJob[];
+  providerTopupAttempts: ProviderTopupAttempt[];
 }
 
 export interface UsersRepository {
@@ -213,6 +216,66 @@ export interface MessagesRepository {
   insert(message: Message): Promise<void>;
 }
 
+export type TopupJobStatus = "pending" | "processing" | "succeeded" | "failed";
+export type TopupAttemptStatus = "pending" | "succeeded" | "failed";
+export type TopupTrigger = "rc_entitlement" | "cron" | "manual";
+export type TopupExecutor = "stub" | "nano_to";
+
+export interface ProviderBalanceSnapshot {
+  id: string;
+  provider: string;
+  balance_usd: number;
+  raw_response: string;
+  checked_at: string;
+}
+
+export interface ProviderTopupJob {
+  id: string;
+  provider: string;
+  status: TopupJobStatus;
+  amount_usd: number;
+  trigger: TopupTrigger;
+  trigger_meta: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  error_message: string | null;
+}
+
+export interface ProviderTopupAttempt {
+  id: string;
+  job_id: string;
+  executor: TopupExecutor;
+  status: TopupAttemptStatus;
+  response_json: string | null;
+  error_message: string | null;
+  attempted_at: string;
+}
+
+export interface ProviderBalanceSnapshotsRepository {
+  insert(snapshot: ProviderBalanceSnapshot): Promise<void>;
+  findLatest(provider: string): Promise<ProviderBalanceSnapshot | null>;
+}
+
+export interface ProviderTopupJobsRepository {
+  insert(job: ProviderTopupJob): Promise<void>;
+  findPendingOrProcessing(provider: string): Promise<ProviderTopupJob | null>;
+  updateStatus(
+    id: string,
+    status: TopupJobStatus,
+    completedAt: string | null,
+    errorMessage: string | null,
+    updatedAt: string
+  ): Promise<void>;
+  list(limit: number): Promise<ProviderTopupJob[]>;
+}
+
+export interface ProviderTopupAttemptsRepository {
+  insert(attempt: ProviderTopupAttempt): Promise<void>;
+  findByJobId(jobId: string): Promise<ProviderTopupAttempt[]>;
+  listRecent(limit: number): Promise<ProviderTopupAttempt[]>;
+}
+
 export interface AppRepositories {
   users: UsersRepository;
   entitlements: EntitlementsRepository;
@@ -222,6 +285,9 @@ export interface AppRepositories {
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;
   modelPricingSnapshots: ModelPricingSnapshotsRepository;
+  providerBalanceSnapshots: ProviderBalanceSnapshotsRepository;
+  providerTopupJobs: ProviderTopupJobsRepository;
+  providerTopupAttempts: ProviderTopupAttemptsRepository;
 }
 
 export interface ProviderResponse {

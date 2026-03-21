@@ -6,6 +6,7 @@ import { z } from "zod";
 import { projectRevenueCatWebhook } from "./services/billing.js";
 import { signSessionToken, verifySessionToken } from "./services/auth.js";
 import { getUsageState } from "./services/cost-control.js";
+import { checkAndMaybeTopUp } from "./services/balance-monitor.js";
 import { createRuntimeDeps } from "./runtime.js";
 import { DEFAULT_PRICING_SNAPSHOTS, computeUsdCost } from "./config/pricing.js";
 import {
@@ -340,6 +341,45 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       top_models: [],
       errors: 0
     });
+  });
+
+  app.get("/admin/provider-balance", async (req, res) => {
+    if (req.header("x-admin-api-key") !== env.ADMIN_API_KEY) {
+      res.status(401).json({ code: "unauthorized", message: "Invalid admin api key" });
+      return;
+    }
+
+    const [latestSnapshot, recentJobs, recentAttempts] = await Promise.all([
+      deps.repositories.providerBalanceSnapshots.findLatest("nanogpt"),
+      deps.repositories.providerTopupJobs.list(20),
+      deps.repositories.providerTopupAttempts.listRecent(20)
+    ]);
+
+    const pendingJobs = recentJobs.filter((j) => j.status === "pending" || j.status === "processing");
+
+    res.json({
+      latest_snapshot: latestSnapshot,
+      pending_jobs: pendingJobs,
+      recent_jobs: recentJobs,
+      recent_attempts: recentAttempts
+    });
+  });
+
+  app.post("/admin/balance-check", async (req, res) => {
+    if (req.header("x-admin-api-key") !== env.ADMIN_API_KEY) {
+      res.status(401).json({ code: "unauthorized", message: "Invalid admin api key" });
+      return;
+    }
+
+    try {
+      const result = await checkAndMaybeTopUp(deps, "manual", { initiated_by: "admin" });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        code: "balance_check_failed",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
   });
 
   app.post("/chat", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {

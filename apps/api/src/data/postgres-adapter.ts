@@ -4,6 +4,10 @@ import type {
   Conversation,
   Entitlement,
   Message,
+  ProviderBalanceSnapshot,
+  ProviderTopupAttempt,
+  ProviderTopupJob,
+  TopupJobStatus,
   RevenueCatEvent,
   UsageEvent,
   User
@@ -144,6 +148,46 @@ export function adaptDatabaseRepositories(
       },
       upsert(snapshot) {
         return repositories.modelPricingSnapshots.upsert(snapshot);
+      }
+    },
+    providerBalanceSnapshots: {
+      async insert(snapshot: ProviderBalanceSnapshot) {
+        return repositories.providerBalanceSnapshots.insert(snapshot);
+      },
+      async findLatest(provider) {
+        const row = await repositories.providerBalanceSnapshots.findLatest(provider);
+        if (!row) return null;
+        return { ...row, balance_usd: Number(row.balance_usd) };
+      }
+    },
+    providerTopupJobs: {
+      async insert(job: ProviderTopupJob) {
+        return repositories.providerTopupJobs.insert(job);
+      },
+      async findPendingOrProcessing(provider) {
+        const row = await repositories.providerTopupJobs.findPendingOrProcessing(provider);
+        if (!row) return null;
+        return { ...row, amount_usd: Number(row.amount_usd), status: row.status as ProviderTopupJob["status"], trigger: row.trigger as ProviderTopupJob["trigger"] };
+      },
+      async updateStatus(id, status: TopupJobStatus, completedAt, errorMessage, updatedAt) {
+        return repositories.providerTopupJobs.updateStatus(id, status, completedAt, errorMessage, updatedAt);
+      },
+      async list(limit) {
+        const rows = await repositories.providerTopupJobs.list(limit);
+        return rows.map((row) => ({ ...row, amount_usd: Number(row.amount_usd), status: row.status as ProviderTopupJob["status"], trigger: row.trigger as ProviderTopupJob["trigger"] }));
+      }
+    },
+    providerTopupAttempts: {
+      async insert(attempt: ProviderTopupAttempt) {
+        return repositories.providerTopupAttempts.insert(attempt);
+      },
+      async findByJobId(jobId) {
+        const rows = await repositories.providerTopupAttempts.findByJobId(jobId);
+        return rows.map((row) => ({ ...row, status: row.status as ProviderTopupAttempt["status"], executor: row.executor as ProviderTopupAttempt["executor"] }));
+      },
+      async listRecent(limit) {
+        const rows = await repositories.providerTopupAttempts.listRecent(limit);
+        return rows.map((row) => ({ ...row, status: row.status as ProviderTopupAttempt["status"], executor: row.executor as ProviderTopupAttempt["executor"] }));
       }
     }
   };

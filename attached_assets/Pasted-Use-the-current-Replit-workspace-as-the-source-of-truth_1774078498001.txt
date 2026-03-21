@@ -1,0 +1,70 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T009:
+implement the provider balance monitoring and auto top-up pipeline for Nexphere.
+
+Important business rule:
+- do NOT implement per-user provider top-ups
+- do NOT map one paying user to one NanoGPT recharge
+- implement a shared provider balance pool
+- Nexphere should top up the NanoGPT balance only when the total balance falls below a threshold
+
+Goal:
+After users pay, Nexphere should unlock their entitlement as usual.
+Separately, the system should monitor the NanoGPT provider balance and create top-up jobs when the shared balance is too low.
+
+V1 scope:
+Do NOT integrate the final real Nano payment execution yet.
+First build the internal pipeline cleanly.
+
+Implement this in two phases inside one task:
+Phase A = internal balance/top-up pipeline
+Phase B = payment executor interface stub, ready for future nano.to integration
+
+Phase A requirements:
+1. add a provider balance snapshot table
+2. add a provider top-up jobs table
+3. add a provider top-up attempts table
+4. create a balance-check service that records balance snapshots
+5. if provider balance is below threshold, create a top-up job
+6. prevent duplicate concurrent top-up jobs
+7. add one admin endpoint to inspect:
+   - latest provider balance
+   - latest top-up jobs
+   - pending / failed / succeeded states
+8. trigger a balance check:
+   - after successful RevenueCat entitlement activation
+   - and from a reusable service function that can later be called by a cron job
+
+Recommended V1 thresholds:
+- low_balance_threshold_usd = 15
+- target_balance_usd = 40
+
+Job logic:
+- if balance >= threshold: do nothing
+- if balance < threshold:
+  create a pending top-up job for (target - current) estimated USD amount
+- do not execute real payment yet
+- just prepare the internal pipeline and mark execution as pending/stub-ready
+
+Phase B requirements:
+1. define a payment executor interface for future Nano top-up integration
+2. create a stub executor implementation
+3. write job execution records into provider_topup_attempts
+4. make it easy to swap later to nano.to
+
+Important engineering rules:
+- keep the existing product behavior unchanged
+- do not refactor unrelated chat UI code
+- do not change /chat contract in this task
+- do not modify pricing or quota logic in this task
+- focus only on the provider balance / top-up pipeline
+
+At the end show me:
+1. files changed
+2. schema changes
+3. exact job creation logic
+4. exact admin endpoint contract
+5. how duplicate top-up jobs are prevented
+6. how RevenueCat success now triggers a balance check
+7. what is still missing before real Nano payment execution

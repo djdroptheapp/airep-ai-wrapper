@@ -6,6 +6,9 @@ import type {
   EntitlementRow,
   MessageRow,
   ModelPricingSnapshotRow,
+  ProviderBalanceSnapshotRow,
+  ProviderTopupAttemptRow,
+  ProviderTopupJobRow,
   RevenueCatWebhookEventRow,
   UsageEventRow,
   UserRow
@@ -333,6 +336,111 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             snapshot.fetched_at
           ]
         );
+      }
+    },
+    providerBalanceSnapshots: {
+      async insert(snapshot: ProviderBalanceSnapshotRow) {
+        await pool.query(
+          `
+            insert into provider_balance_snapshots (
+              id, provider, balance_usd, raw_response, checked_at
+            ) values ($1, $2, $3, $4, $5)
+          `,
+          [snapshot.id, snapshot.provider, snapshot.balance_usd, snapshot.raw_response, snapshot.checked_at]
+        );
+      },
+      async findLatest(provider) {
+        const result = await pool.query<ProviderBalanceSnapshotRow>(
+          `
+            select *
+            from provider_balance_snapshots
+            where provider = $1
+            order by checked_at desc
+            limit 1
+          `,
+          [provider]
+        );
+        return mapSingle(result.rows);
+      }
+    },
+    providerTopupJobs: {
+      async insert(job: ProviderTopupJobRow) {
+        await pool.query(
+          `
+            insert into provider_topup_jobs (
+              id, provider, status, amount_usd, trigger, trigger_meta,
+              created_at, updated_at, completed_at, error_message
+            ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          `,
+          [
+            job.id, job.provider, job.status, job.amount_usd,
+            job.trigger, job.trigger_meta, job.created_at, job.updated_at,
+            job.completed_at, job.error_message
+          ]
+        );
+      },
+      async findPendingOrProcessing(provider) {
+        const result = await pool.query<ProviderTopupJobRow>(
+          `
+            select *
+            from provider_topup_jobs
+            where provider = $1
+              and status in ('pending', 'processing')
+            order by created_at desc
+            limit 1
+          `,
+          [provider]
+        );
+        return mapSingle(result.rows);
+      },
+      async updateStatus(id, status, completedAt, errorMessage, updatedAt) {
+        await pool.query(
+          `
+            update provider_topup_jobs
+            set status = $2,
+                completed_at = $3,
+                error_message = $4,
+                updated_at = $5
+            where id = $1
+          `,
+          [id, status, completedAt, errorMessage, updatedAt]
+        );
+      },
+      async list(limit) {
+        const result = await pool.query<ProviderTopupJobRow>(
+          "select * from provider_topup_jobs order by created_at desc limit $1",
+          [limit]
+        );
+        return result.rows;
+      }
+    },
+    providerTopupAttempts: {
+      async insert(attempt: ProviderTopupAttemptRow) {
+        await pool.query(
+          `
+            insert into provider_topup_attempts (
+              id, job_id, executor, status, response_json, error_message, attempted_at
+            ) values ($1, $2, $3, $4, $5, $6, $7)
+          `,
+          [
+            attempt.id, attempt.job_id, attempt.executor, attempt.status,
+            attempt.response_json, attempt.error_message, attempt.attempted_at
+          ]
+        );
+      },
+      async findByJobId(jobId) {
+        const result = await pool.query<ProviderTopupAttemptRow>(
+          "select * from provider_topup_attempts where job_id = $1 order by attempted_at desc",
+          [jobId]
+        );
+        return result.rows;
+      },
+      async listRecent(limit) {
+        const result = await pool.query<ProviderTopupAttemptRow>(
+          "select * from provider_topup_attempts order by attempted_at desc limit $1",
+          [limit]
+        );
+        return result.rows;
       }
     }
   };

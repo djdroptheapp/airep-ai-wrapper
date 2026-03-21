@@ -94,6 +94,28 @@ Set in `.replit` `[userenv.shared]`:
   All non-API GET routes return `index.html` (SPA fallback).
   See `DEPLOY_FIX.md` for full dev vs prod routing explanation.
 
+## Provider Balance Pipeline (T009)
+
+Three new DB tables (migration `0002_provider_balance.sql`):
+- `provider_balance_snapshots` — records each balance check result
+- `provider_topup_jobs` — pending/processing/succeeded/failed jobs
+- `provider_topup_attempts` — execution records per job
+
+Services:
+- `services/balance-monitor.ts` — `checkAndMaybeTopUp()`, `fetchProviderBalance()`. Thresholds: low=`$15`, target=`$40`.
+- `services/topup-executor.ts` — `PaymentExecutor` interface + `StubPaymentExecutor`. Ready to swap in `nano_to` executor.
+
+Triggering:
+- After every RevenueCat entitlement activation (non-blocking, fire-and-forget)
+- `POST /admin/balance-check` (manual trigger)
+- Future: cron job calls `checkAndMaybeTopUp(deps, "cron", {})`
+
+Duplicate prevention: before creating a job, checks for any existing `pending` or `processing` job for the same provider.
+
+Admin endpoints:
+- `GET /admin/provider-balance` — latest snapshot + pending/recent jobs + recent attempts
+- `POST /admin/balance-check` — manually trigger a balance check
+
 ## Cap States
 
 - `normal` — under soft cap

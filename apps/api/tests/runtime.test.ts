@@ -51,6 +51,21 @@ function createFakeDatabaseRepositories(): DatabaseRepositories {
     messages: {
       async insert() {}
     },
+    providerBalanceSnapshots: {
+      async insert() {},
+      async findLatest() { return null; }
+    },
+    providerTopupJobs: {
+      async insert() {},
+      async findPendingOrProcessing() { return null; },
+      async updateStatus() {},
+      async list() { return []; }
+    },
+    providerTopupAttempts: {
+      async insert() {},
+      async findByJobId() { return []; },
+      async listRecent() { return []; }
+    },
     usageEvents: {
       async exists() {
         return false;

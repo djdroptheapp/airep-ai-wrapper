@@ -136,6 +136,61 @@ export interface MessagesRepository {
   insert(message: MessageRow): Promise<void>;
 }
 
+export interface ProviderBalanceSnapshotRow {
+  id: string;
+  provider: string;
+  balance_usd: number;
+  raw_response: string;
+  checked_at: string;
+}
+
+export interface ProviderTopupJobRow {
+  id: string;
+  provider: string;
+  status: string;
+  amount_usd: number;
+  trigger: string;
+  trigger_meta: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  error_message: string | null;
+}
+
+export interface ProviderTopupAttemptRow {
+  id: string;
+  job_id: string;
+  executor: string;
+  status: string;
+  response_json: string | null;
+  error_message: string | null;
+  attempted_at: string;
+}
+
+export interface ProviderBalanceSnapshotsRepository {
+  insert(snapshot: ProviderBalanceSnapshotRow): Promise<void>;
+  findLatest(provider: string): Promise<ProviderBalanceSnapshotRow | null>;
+}
+
+export interface ProviderTopupJobsRepository {
+  insert(job: ProviderTopupJobRow): Promise<void>;
+  findPendingOrProcessing(provider: string): Promise<ProviderTopupJobRow | null>;
+  updateStatus(
+    id: string,
+    status: string,
+    completedAt: string | null,
+    errorMessage: string | null,
+    updatedAt: string
+  ): Promise<void>;
+  list(limit: number): Promise<ProviderTopupJobRow[]>;
+}
+
+export interface ProviderTopupAttemptsRepository {
+  insert(attempt: ProviderTopupAttemptRow): Promise<void>;
+  findByJobId(jobId: string): Promise<ProviderTopupAttemptRow[]>;
+  listRecent(limit: number): Promise<ProviderTopupAttemptRow[]>;
+}
+
 export interface DatabaseRepositories {
   users: UsersRepository;
   entitlements: EntitlementsRepository;
@@ -145,4 +200,7 @@ export interface DatabaseRepositories {
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;
   modelPricingSnapshots: ModelPricingSnapshotsRepository;
+  providerBalanceSnapshots: ProviderBalanceSnapshotsRepository;
+  providerTopupJobs: ProviderTopupJobsRepository;
+  providerTopupAttempts: ProviderTopupAttemptsRepository;
 }
