@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useChatStore } from "../store/chat.ts";
 import { useSessionStore } from "../store/session.ts";
+import { useT } from "../hooks/useT.ts";
 
 function ModelSelector() {
   const selectedModelId = useChatStore((s) => s.selectedModelId);
@@ -8,6 +9,7 @@ function ModelSelector() {
   const models = useSessionStore((s) => s.models);
   const enabledModelIds = useSessionStore((s) => s.enabledModelIds);
   const entitlement = useSessionStore((s) => s.entitlement);
+  const t = useT();
   const [open, setOpen] = useState(false);
 
   const isFree = (entitlement?.plan_id ?? "free") === "free";
@@ -33,7 +35,7 @@ function ModelSelector() {
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-nx-bg border border-nx-border text-nx-muted hover:text-nx-fg hover:border-nx-accent/60 transition-colors text-xs min-h-[32px]"
       >
-        <span className="max-w-[120px] truncate">{currentModel?.label ?? "選擇模型"}</span>
+        <span className="max-w-[120px] truncate">{currentModel?.label ?? t("model.select")}</span>
         <svg
           className={`w-3 h-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
           fill="none"
@@ -73,6 +75,7 @@ export default function Composer() {
   const sendMessage = useChatStore((s) => s.sendMessage);
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const t = useT();
 
   const usageState = useSessionStore((s) => s.usageState);
   const isFreeQuota =
@@ -108,10 +111,10 @@ export default function Composer() {
   }
 
   const placeholder = quotaExhausted
-    ? "免費額度已用完"
+    ? t("composer.placeholder.quota_exhausted")
     : phase === "streaming"
-      ? "思考中…"
-      : "輸入訊息…";
+      ? t("composer.placeholder.thinking")
+      : t("composer.placeholder");
 
   return (
     <div className="shrink-0 border-t border-nx-border bg-nx-surface px-3 sm:px-4 pt-3 pb-3">
@@ -131,7 +134,7 @@ export default function Composer() {
           onClick={submit}
           disabled={!canSend}
           className="shrink-0 w-10 h-10 rounded-xl bg-nx-accent text-white flex items-center justify-center transition-opacity disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 active:scale-95"
-          aria-label="送出"
+          aria-label={t("composer.send")}
         >
           {phase === "streaming" ? (
             <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -151,7 +154,7 @@ export default function Composer() {
       <div className="flex items-center gap-2 flex-wrap max-w-3xl mx-auto mt-2">
         <button
           disabled
-          title="附件功能即將推出"
+          title={t("badge.coming_soon")}
           className="flex items-center gap-1 text-nx-muted/40 text-xs cursor-not-allowed min-h-[28px]"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -162,7 +165,7 @@ export default function Composer() {
               d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
             />
           </svg>
-          <span>附件</span>
+          <span>{t("composer.attachment")}</span>
         </button>
 
         <ModelSelector />

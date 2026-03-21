@@ -191,6 +191,7 @@ export interface UsersRepository {
   findByInstallId(installId: string): Promise<User | null>;
   list(): Promise<User[]>;
   upsert(user: User): Promise<void>;
+  updateLocale(userId: string, locale: string): Promise<void>;
 }
 
 export interface EntitlementsRepository {

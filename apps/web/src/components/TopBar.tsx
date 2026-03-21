@@ -1,13 +1,15 @@
 import ModeSwitch from "./ModeSwitch.tsx";
 import UsageBadge from "./UsageBadge.tsx";
 import { useSessionStore } from "../store/session.ts";
+import { useT } from "../hooks/useT.ts";
 
 function GearButton({ onClick }: { onClick: () => void }) {
+  const t = useT();
   return (
     <button
       onClick={onClick}
       className="text-nx-muted hover:text-nx-fg transition-colors p-1.5 rounded-lg shrink-0"
-      aria-label="設定"
+      aria-label={t("settings.title")}
     >
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path

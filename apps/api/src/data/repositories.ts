@@ -45,6 +45,10 @@ function createUsersRepository(store: InMemoryStore): UsersRepository {
     },
     async upsert(user) {
       store.users.set(user.id, user);
+    },
+    async updateLocale(userId, locale) {
+      const user = store.users.get(userId);
+      if (user) store.users.set(userId, { ...user, locale });
     }
   };
 }

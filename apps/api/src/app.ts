@@ -161,6 +161,22 @@ async function resolvePricingSnapshot(
   return snap;
 }
 
+const SUPPORTED_LANGS = new Set(["en", "zh-TW", "zh-CN", "ko", "ja"]);
+
+function detectLanguageFromHeader(acceptLanguage: string | undefined): string {
+  if (!acceptLanguage) return "en";
+  const langs = acceptLanguage.split(",").map((l) => l.split(";")[0].trim().toLowerCase());
+  for (const lang of langs) {
+    if (lang.startsWith("zh-tw") || lang.startsWith("zh-hk") || lang.startsWith("zh-sg") || lang.startsWith("zh-mo")) return "zh-TW";
+    if (lang.startsWith("zh-cn")) return "zh-CN";
+    if (lang.startsWith("zh")) return "zh-TW";
+    if (lang.startsWith("ko")) return "ko";
+    if (lang.startsWith("ja")) return "ja";
+    if (lang.startsWith("en")) return "en";
+  }
+  return "en";
+}
+
 function requireAuth(env: AppEnv, deps: AppDeps) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const header = req.header("Authorization");
@@ -234,13 +250,14 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
 
     let user = await deps.repositories.users.findByInstallId(parsed.data.install_id);
     if (!user) {
+      const detectedLocale = detectLanguageFromHeader(req.header("accept-language"));
       await deps.repositories.users.upsert({
         id: crypto.randomUUID(),
         install_id: parsed.data.install_id,
         revenuecat_app_user_id: `rc_${parsed.data.install_id}`,
         apple_sub: null,
         status: "active",
-        locale: "zh-TW",
+        locale: detectedLocale,
         timezone: "Asia/Taipei",
         created_at: deps.now().toISOString(),
         deleted_at: null
@@ -349,6 +366,30 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         updated_at: deps.now().toISOString()
       });
 
+      res.json({ ok: true });
+    }
+  );
+
+  app.get("/settings/language", requireAuth(env, deps), (req: AuthenticatedRequest, res) => {
+    res.json({ lang: req.currentUser!.locale });
+  });
+
+  app.put(
+    "/settings/language",
+    requireAuth(env, deps),
+    async (req: AuthenticatedRequest, res) => {
+      const user = req.currentUser!;
+      const body = req.body as { lang?: unknown };
+
+      if (typeof body.lang !== "string" || !SUPPORTED_LANGS.has(body.lang)) {
+        res.status(400).json({
+          code: "invalid_request",
+          message: `lang must be one of: ${[...SUPPORTED_LANGS].join(", ")}`
+        });
+        return;
+      }
+
+      await deps.repositories.users.updateLocale(user.id, body.lang);
       res.json({ ok: true });
     }
   );

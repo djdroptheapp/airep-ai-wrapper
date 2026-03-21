@@ -1,4 +1,5 @@
 import { useChatStore, type AgentProgressEntry } from "../store/chat.ts";
+import { useT } from "../hooks/useT.ts";
 
 const AGENT_ORDER = ["coordinator", "research", "logic", "creative"];
 
@@ -10,6 +11,7 @@ const AGENT_ICONS: Record<string, string> = {
 };
 
 function AgentRow({ entry }: { entry: AgentProgressEntry }) {
+  const t = useT();
   const isDone = entry.status === "done";
   return (
     <div className="flex items-center gap-2.5 py-1">
@@ -29,10 +31,10 @@ function AgentRow({ entry }: { entry: AgentProgressEntry }) {
           {entry.label}
         </span>
         {!isDone && (
-          <span className="text-nx-muted text-[10px] animate-pulse shrink-0">思考中…</span>
+          <span className="text-nx-muted text-[10px] animate-pulse shrink-0">{t("brainstorm.agent.thinking")}</span>
         )}
         {isDone && (
-          <span className="text-nx-accent text-[10px] shrink-0">完成</span>
+          <span className="text-nx-accent text-[10px] shrink-0">{t("brainstorm.agent.done")}</span>
         )}
       </div>
     </div>
@@ -42,6 +44,7 @@ function AgentRow({ entry }: { entry: AgentProgressEntry }) {
 export default function BrainstormProgress() {
   const agentProgress = useChatStore((s) => s.agentProgress);
   const phase = useChatStore((s) => s.phase);
+  const t = useT();
 
   if (phase !== "streaming") return null;
 
@@ -54,7 +57,7 @@ export default function BrainstormProgress() {
         <div className="flex items-center gap-2 mb-2.5">
           <div className="w-1.5 h-1.5 rounded-full bg-nx-accent animate-pulse shrink-0" />
           <span className="text-nx-muted text-[11px] font-semibold uppercase tracking-wider">
-            {allAgentsDone ? "整合分析中…" : "腦力激盪進行中"}
+            {allAgentsDone ? t("brainstorm.progress.synthesizing") : t("brainstorm.progress.ongoing")}
           </span>
         </div>
 

@@ -57,6 +57,15 @@ export async function updateModelPref(
   await handleResponse<{ ok: boolean }>(res);
 }
 
+export async function updateLanguagePref(token: string, lang: string): Promise<void> {
+  const res = await fetch(`${BASE}/settings/language`, {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify({ lang })
+  });
+  await handleResponse<{ ok: boolean }>(res);
+}
+
 export async function fetchEntitlement(token: string): Promise<Entitlement> {
   const res = await fetch(`${BASE}/entitlements/me`, { headers: authHeaders(token) });
   return handleResponse<Entitlement>(res);

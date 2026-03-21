@@ -94,6 +94,27 @@ Set in `.replit` `[userenv.shared]`:
   All non-API GET routes return `index.html` (SPA fallback).
   See `DEPLOY_FIX.md` for full dev vs prod routing explanation.
 
+## Multi-Language i18n (T012)
+
+Five supported languages: `en`, `zh-TW`, `zh-CN`, `ko`, `ja`.
+
+**Auto-detection**: On new user creation, language is detected from `Accept-Language` request header and stored in `users.locale`.
+
+**Storage**: `users.locale` column (already existed). No new migrations needed.
+
+**Backend endpoints**:
+- `GET /settings/language` → `{ lang: "zh-TW" }`
+- `PUT /settings/language` → validates and updates `users.locale`; returns `{ ok: true }`
+
+**Frontend**:
+- `apps/web/src/i18n.ts` — flat `StringKey → string` translation tables for all 5 languages + `t(lang, key, vars?)` function with `{n}` interpolation support
+- `apps/web/src/hooks/useT.ts` — `useT()` React hook: reads `language` from session store, returns bound `t()` function
+- Language stored in session store (`language` field, initialized from `navigator.language` before bootstrap, overridden by `user.locale` after bootstrap)
+- Language selector UI in **SettingsPanel** (radio-style list, top of settings panel)
+- On language change: immediate optimistic store update → `PUT /settings/language` → rollback on error
+
+All UI strings (mode buttons, placeholders, empty states, error messages, quota banners, settings labels, brainstorm sections) go through `useT()`.
+
 ## Provider Balance Pipeline (T009)
 
 Three new DB tables (migration `0002_provider_balance.sql`):

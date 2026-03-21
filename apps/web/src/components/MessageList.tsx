@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useChatStore } from "../store/chat.ts";
+import { useT } from "../hooks/useT.ts";
 import BrainstormMessage from "./BrainstormMessage.tsx";
 import BrainstormProgress from "./BrainstormProgress.tsx";
 
@@ -32,6 +33,7 @@ export default function MessageList() {
   const errorMessage = useChatStore((s) => s.errorMessage);
   const errorCode = useChatStore((s) => s.errorCode);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const t = useT();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -43,9 +45,7 @@ export default function MessageList() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-6 select-none">
         <p className="text-nx-muted text-sm text-center leading-relaxed max-w-xs">
-          {mode === "brainstorm"
-            ? "描述你想腦力激盪的主題，四位 AI 分析師將從不同角度為你探索，並產出綜合分析與行動方案。"
-            : "開始對話。"}
+          {mode === "brainstorm" ? t("empty.brainstorm") : t("empty.chat")}
         </p>
       </div>
     );
@@ -92,8 +92,8 @@ export default function MessageList() {
         <div className="flex justify-start">
           <div className="max-w-[90%] sm:max-w-[85%] text-red-400 text-sm bg-red-950/40 border border-red-900/40 rounded-xl px-3.5 sm:px-4 py-3">
             {errorCode === "quota_exceeded"
-              ? "本月免費額度已用完（5 則訊息）。"
-              : errorMessage ?? "發生錯誤，請重試。"}
+              ? t("error.quota_exceeded")
+              : errorMessage ?? t("error.unknown")}
           </div>
         </div>
       )}

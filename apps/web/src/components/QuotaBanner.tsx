@@ -1,7 +1,9 @@
 import { useSessionStore } from "../store/session.ts";
+import { useT } from "../hooks/useT.ts";
 
 export default function QuotaBanner() {
   const usageState = useSessionStore((s) => s.usageState);
+  const t = useT();
 
   if (!usageState || usageState.messages_quota === null) return null;
 
@@ -21,8 +23,8 @@ export default function QuotaBanner() {
       }`}
     >
       {exhausted
-        ? "本月免費額度已用完（5 則訊息）。升級方案以繼續使用。"
-        : `免費額度剩餘 ${quota - used} 則訊息。`}
+        ? t("quota.exhausted")
+        : t("quota.near_limit", { n: quota - used })}
     </div>
   );
 }

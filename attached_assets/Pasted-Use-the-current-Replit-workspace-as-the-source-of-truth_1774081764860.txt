@@ -1,0 +1,86 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T012:
+automatic language detection + settings-based language switching for Nexphere.
+
+Important product rules:
+1. marketing / external promotion language is English
+2. product UI should auto-select a default language based on the user's region or browser/device locale
+3. supported UI languages in V1:
+   - English
+   - Traditional Chinese
+   - Simplified Chinese
+   - Korean
+   - Japanese
+4. language switching must exist only in Settings
+5. do not place language controls in the main chat UI
+6. if region or locale detection is uncertain, default to English
+7. user manual selection must override auto-detection
+
+Product goal:
+Nexphere should feel globally usable without making the main chat interface more crowded.
+
+Implementation requirements:
+
+Backend:
+1. add user language preference support
+2. support these language codes consistently:
+   - en
+   - zh-TW
+   - zh-CN
+   - ko
+   - ja
+3. if a stored user preference exists, return it in the session/bootstrap response
+4. if no stored preference exists:
+   - derive an initial best guess from request headers / locale signals if available
+   - otherwise fall back to en
+5. add a settings endpoint for reading/updating language preference
+6. do not change chat billing, quota, or top-up logic in this task
+
+Frontend:
+1. add language preference to the settings panel
+2. the settings panel should contain a clean language selector
+3. do not add any language control to the top bar, composer, or chat thread
+4. update the UI copy so it can render in the 5 supported languages
+5. the app should bootstrap with:
+   - user preference if present
+   - otherwise auto-detected default
+6. user selection must persist and remain stable across reloads and sessions
+
+Translation scope for this task:
+At minimum, translate all user-facing UI chrome needed for the core product:
+- top bar labels
+- mode switch labels
+- settings panel labels
+- model settings labels
+- composer placeholder / button labels
+- empty states
+- loading / error states
+- attachment placeholder text
+- quota or usage labels if they are static UI strings
+
+Do not attempt to solve all AI output language behavior in this task.
+Only solve product UI language selection and persistence.
+
+Recommended technical direction:
+- centralize strings in a lightweight i18n layer
+- avoid overengineering
+- keep it easy to add more strings later
+- preserve the current premium minimal UI
+
+Verification requirements:
+1. verify first-load default language behavior works
+2. verify manual language selection in Settings works
+3. verify the selected language persists after refresh
+4. verify main chat UI does not show a language picker
+5. verify all 5 languages render without obvious layout breakage
+6. verify no regression in chat mode, brainstorming mode, or settings panel behavior
+
+At the end show me:
+1. files changed
+2. exact language preference storage approach
+3. exact settings endpoint contract
+4. how auto-detection works
+5. how manual override works
+6. which UI strings were localized
+7. whether the site is ready for republish after T012

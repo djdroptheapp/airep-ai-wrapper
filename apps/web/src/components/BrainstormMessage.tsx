@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { BrainstormResult, BrainstormAgentSummary } from "../api/types.ts";
+import { useT } from "../hooks/useT.ts";
 
 const AGENT_ICONS: Record<string, string> = {
   coordinator: "◎",
@@ -58,13 +59,15 @@ interface BrainstormMessageProps {
 }
 
 export default function BrainstormMessage({ result }: BrainstormMessageProps) {
+  const t = useT();
+
   return (
     <div className="w-full sm:max-w-[90%] space-y-3">
       <div className="bg-nx-surface border border-nx-border rounded-2xl overflow-hidden">
         <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-nx-border bg-nx-dim/30">
           <div className="w-1.5 h-1.5 rounded-full bg-nx-accent shrink-0" />
           <span className="text-nx-muted text-[10px] font-bold uppercase tracking-widest">
-            腦力激盪分析
+            {t("brainstorm.label")}
           </span>
         </div>
 
@@ -76,14 +79,14 @@ export default function BrainstormMessage({ result }: BrainstormMessageProps) {
 
         <div className="mx-3 sm:mx-4 mt-2 mb-3 border border-nx-accent/20 rounded-xl bg-nx-accent/5 px-3 sm:px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-widest text-nx-accent mb-1.5">
-            最終分析
+            {t("brainstorm.synthesis")}
           </p>
           <p className="text-nx-fg text-sm leading-relaxed">{result.synthesis}</p>
         </div>
 
         <div className="mx-3 sm:mx-4 mb-4">
           <p className="text-[10px] font-bold uppercase tracking-widest text-nx-muted mb-2">
-            行動方案
+            {t("brainstorm.next_actions")}
           </p>
           <ol className="space-y-2">
             {result.next_actions.map((action, i) => (

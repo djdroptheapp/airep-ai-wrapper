@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { fetchUsage, fetchModelSettings, updateModelPref } from "../api/client.ts";
+import { fetchUsage, fetchModelSettings, updateModelPref, updateLanguagePref } from "../api/client.ts";
 import type { User, Entitlement, Model, ModelCatalogEntry, UsageState } from "../api/types.ts";
+import { detectLanguageFromNavigator, isLanguage, type Language } from "../i18n.ts";
 
 interface SessionState {
   token: string | null;
@@ -12,6 +13,7 @@ interface SessionState {
   usageState: UsageState | null;
   bootstrapped: boolean;
   settingsOpen: boolean;
+  language: Language;
   setSession: (data: {
     token: string;
     user: User;
@@ -19,6 +21,7 @@ interface SessionState {
     models: Model[];
     enabledModelIds: string[];
     usageState: UsageState;
+    language: Language;
   }) => void;
   setUsageState: (s: UsageState) => void;
   setEntitlement: (e: Entitlement) => void;
@@ -27,6 +30,7 @@ interface SessionState {
   refreshUsage: () => Promise<void>;
   refreshModelSettings: () => Promise<void>;
   toggleModelEnabled: (modelId: string, enabled: boolean) => Promise<void>;
+  setLanguage: (lang: Language) => Promise<void>;
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -39,8 +43,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   usageState: null,
   bootstrapped: false,
   settingsOpen: false,
-  setSession: ({ token, user, entitlement, models, enabledModelIds, usageState }) =>
-    set({ token, user, entitlement, models, enabledModelIds, usageState, bootstrapped: true }),
+  language: detectLanguageFromNavigator(),
+  setSession: ({ token, user, entitlement, models, enabledModelIds, usageState, language }) =>
+    set({ token, user, entitlement, models, enabledModelIds, usageState, bootstrapped: true, language }),
   setUsageState: (usageState) => set({ usageState }),
   setEntitlement: (entitlement) => set({ entitlement }),
   openSettings: () => set({ settingsOpen: true }),
@@ -82,5 +87,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     } catch {
       await get().refreshModelSettings();
     }
+  },
+  setLanguage: async (lang: Language) => {
+    const prevLang = get().language;
+    set({ language: lang });
+    const token = get().token;
+    if (!token) return;
+    try {
+      await updateLanguagePref(token, lang);
+    } catch {
+      set({ language: prevLang });
+    }
   }
 }));
+
+export { isLanguage };

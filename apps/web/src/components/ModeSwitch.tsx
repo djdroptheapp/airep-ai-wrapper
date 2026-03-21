@@ -1,14 +1,16 @@
 import { useChatStore, type ChatMode } from "../store/chat.ts";
-
-const MODES: { id: ChatMode; label: string }[] = [
-  { id: "chat", label: "對話" },
-  { id: "brainstorm", label: "腦力激盪" }
-];
+import { useT } from "../hooks/useT.ts";
 
 export default function ModeSwitch() {
   const mode = useChatStore((s) => s.mode);
   const setMode = useChatStore((s) => s.setMode);
   const phase = useChatStore((s) => s.phase);
+  const t = useT();
+
+  const MODES: { id: ChatMode; label: string }[] = [
+    { id: "chat", label: t("mode.chat") },
+    { id: "brainstorm", label: t("mode.brainstorm") }
+  ];
 
   return (
     <div className="flex items-center gap-0.5 bg-nx-bg rounded-lg p-1 border border-nx-border">

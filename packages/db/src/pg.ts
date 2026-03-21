@@ -69,6 +69,12 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             user.deleted_at
           ]
         );
+      },
+      async updateLocale(userId, locale) {
+        await pool.query(
+          "update users set locale = $2 where id = $1",
+          [userId, locale]
+        );
       }
     },
     entitlements: {

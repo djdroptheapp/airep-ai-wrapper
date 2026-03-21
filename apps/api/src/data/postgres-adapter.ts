@@ -68,6 +68,9 @@ export function adaptDatabaseRepositories(
       },
       upsert(user) {
         return repositories.users.upsert(user);
+      },
+      updateLocale(userId, locale) {
+        return repositories.users.updateLocale(userId, locale);
       }
     },
     entitlements: {
