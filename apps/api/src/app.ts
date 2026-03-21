@@ -8,6 +8,11 @@ import { signSessionToken, verifySessionToken } from "./services/auth.js";
 import { getUsageState } from "./services/cost-control.js";
 import { createRuntimeDeps } from "./runtime.js";
 import { DEFAULT_PRICING_SNAPSHOTS, computeUsdCost } from "./config/pricing.js";
+import {
+  buildBrainstormMessages,
+  parseBrainstormResponse,
+  type BrainstormSections
+} from "./services/brainstorm.js";
 import type {
   AppDeps,
   AppEnv,
@@ -38,6 +43,13 @@ const chatSchema = z.object({
       content: z.string().min(1)
     })
   )
+});
+
+const brainstormSchema = z.object({
+  topic: z.string().min(1).max(500),
+  goal: z.string().min(1).max(500),
+  context: z.string().max(1000).optional().default(""),
+  constraints: z.string().max(1000).optional().default("")
 });
 
 interface AuthenticatedRequest extends Request {
@@ -135,7 +147,7 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
 
     let user = await deps.repositories.users.findByInstallId(parsed.data.install_id);
     if (!user) {
-      user = {
+      await deps.repositories.users.upsert({
         id: crypto.randomUUID(),
         install_id: parsed.data.install_id,
         revenuecat_app_user_id: `rc_${parsed.data.install_id}`,
@@ -145,8 +157,12 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         timezone: "Asia/Taipei",
         created_at: deps.now().toISOString(),
         deleted_at: null
-      };
-      await deps.repositories.users.upsert(user);
+      });
+      user = await deps.repositories.users.findByInstallId(parsed.data.install_id);
+    }
+    if (!user) {
+      res.status(500).json({ code: "internal_error", message: "Failed to create user" });
+      return;
     }
 
     let entitlement = await deps.repositories.entitlements.getByUserId(user.id);
@@ -413,6 +429,150 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     res.write(`event: done\n`);
     res.write(`data: ${JSON.stringify({ request_id: idempotencyKey })}\n\n`);
     res.end();
+  });
+
+  app.post("/brainstorm", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {
+    const idempotencyKey = req.header("Idempotency-Key");
+    if (!idempotencyKey) {
+      res.status(400).json({ code: "invalid_request", message: "Missing Idempotency-Key" });
+      return;
+    }
+
+    if (await deps.repositories.usageEvents.exists(idempotencyKey)) {
+      res.status(409).json({ code: "duplicate_request", message: "Request already processed" });
+      return;
+    }
+
+    const parsed = brainstormSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "invalid_request", message: "Invalid brainstorm payload" });
+      return;
+    }
+
+    const user = req.currentUser!;
+    const usageState = getUsageState(
+      env,
+      await currentUsageEvents(deps, user.id),
+      deps.now().toISOString()
+    );
+
+    if (usageState.cap_state === "hard_stop") {
+      res.status(403).json({ code: "hard_cap_reached", message: "Monthly usage budget reached" });
+      return;
+    }
+
+    const modelId =
+      usageState.cap_state === "downgraded"
+        ? env.DEFAULT_FALLBACK_MODEL_ID
+        : env.DEFAULT_MODEL_ID;
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const heartbeatInterval = setInterval(() => {
+      res.write(`event: heartbeat\ndata: {}\n\n`);
+    }, 2000);
+
+    try {
+      const messages = buildBrainstormMessages(parsed.data);
+      const providerResult = await deps.provider.streamChat({ modelId, messages });
+
+      clearInterval(heartbeatInterval);
+
+      let sections: BrainstormSections;
+      try {
+        sections = parseBrainstormResponse(providerResult.content);
+      } catch {
+        res.write(
+          `event: error\ndata: ${JSON.stringify({ code: "parse_error", message: "Failed to parse structured output from model" })}\n\n`
+        );
+        res.end();
+        return;
+      }
+
+      let pricingSnapshot = await deps.repositories.modelPricingSnapshots.getLatestByModelId(modelId);
+      const hasZeroPrices =
+        !pricingSnapshot ||
+        (Number(pricingSnapshot.input_cost_per_1m) === 0 &&
+          Number(pricingSnapshot.output_cost_per_1m) === 0);
+
+      if (hasZeroPrices) {
+        const defaults = DEFAULT_PRICING_SNAPSHOTS[modelId];
+        const seeded: PricingSnapshot = defaults
+          ? { ...defaults, fetched_at: deps.now().toISOString() }
+          : {
+              id: `price_${modelId}`,
+              provider: "nanogpt",
+              model_id: modelId,
+              input_cost_per_1m: 0.15,
+              output_cost_per_1m: 0.60,
+              reasoning_cost_per_1m: 0,
+              effective_from: deps.now().toISOString(),
+              effective_to: null,
+              fetched_at: deps.now().toISOString()
+            };
+        await deps.repositories.modelPricingSnapshots.upsert(seeded);
+        pricingSnapshot = seeded;
+      }
+
+      if (!pricingSnapshot) {
+        throw new Error(`No pricing snapshot available for model ${modelId}`);
+      }
+
+      const providerCostUsd = providerResult.actualCostUsd;
+      const hasProviderCost = providerCostUsd > 0;
+      const estimatedCostUsd = hasProviderCost
+        ? providerResult.estimatedCostUsd
+        : computeUsdCost(providerResult.promptTokens, providerResult.completionTokens, pricingSnapshot);
+      const actualCostUsd = hasProviderCost ? providerCostUsd : estimatedCostUsd;
+
+      const usageEvent: UsageEvent = {
+        request_id: idempotencyKey,
+        user_id: user.id,
+        conversation_id: null,
+        model_id: modelId,
+        status: "success",
+        prompt_tokens: providerResult.promptTokens,
+        completion_tokens: providerResult.completionTokens,
+        estimated_cost_usd: estimatedCostUsd,
+        actual_cost_usd: actualCostUsd,
+        cap_state: usageState.cap_state,
+        error_code: null,
+        created_at: deps.now().toISOString()
+      };
+      await deps.repositories.usageEvents.upsert(usageEvent);
+
+      await deps.repositories.costLedger.insert({
+        usage_event_id: idempotencyKey,
+        pricing_snapshot_id: pricingSnapshot.id,
+        cogs_usd: actualCostUsd,
+        billable: true,
+        reason: hasProviderCost
+          ? "brainstorm_completion"
+          : "brainstorm_completion_token_estimate",
+        currency: "USD",
+        created_at: deps.now().toISOString()
+      });
+
+      res.write(
+        `event: result\ndata: ${JSON.stringify({
+          sections,
+          model_id: modelId,
+          actual_cost_usd: actualCostUsd,
+          estimated_cost_usd: estimatedCostUsd
+        })}\n\n`
+      );
+      res.write(`event: done\ndata: ${JSON.stringify({ request_id: idempotencyKey })}\n\n`);
+      res.end();
+    } catch (err) {
+      clearInterval(heartbeatInterval);
+      const message = err instanceof Error ? err.message : "Unknown error";
+      res.write(
+        `event: error\ndata: ${JSON.stringify({ code: "provider_error", message })}\n\n`
+      );
+      res.end();
+    }
   });
 
   if (fs.existsSync(WEB_DIST)) {

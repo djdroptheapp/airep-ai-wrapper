@@ -1,0 +1,79 @@
+Use the latest Replit workspace state as the source of truth.
+
+We are now doing only Milestone 1:
+implement the backend POST /brainstorm route.
+Do not touch apps/web yet.
+Do not refactor unrelated code.
+
+Product rules:
+- This is not a generic chat feature
+- This is one fixed built-in brainstorming workflow
+- Traditional Chinese output by default
+- No freeform model selection in frontend
+- Reuse existing auth, usage_events, cost_ledger, and cap logic
+- Keep existing NanoGPT integration and fallback USD cost pipeline
+
+Implement exactly this backend contract:
+
+POST /brainstorm
+Authorization: Bearer <session JWT>
+Idempotency-Key: required
+Content-Type: application/json
+
+Request body:
+{
+  "topic": string,
+  "goal": string,
+  "context": string,
+  "constraints": string
+}
+
+Validation:
+- topic: required, 1-500 chars
+- goal: required, 1-500 chars
+- context: optional, default ""
+- constraints: optional, default ""
+
+Behavior:
+1. authenticate user with the existing JWT auth flow
+2. check current cap state using existing usage logic
+3. if hard_stop, return 403 JSON error before streaming
+4. choose model internally:
+   - default nano-basic
+   - if existing cap logic forces fallback, obey it
+5. build one fixed brainstorming prompt in Traditional Chinese
+6. call the provider once
+7. expect strict JSON output with exactly these sections:
+   - problem_reframe: string
+   - idea_list: string[]
+   - top_3: string[]
+   - next_steps: string[]
+8. parse and validate that JSON on the backend
+9. record usage_events and cost_ledger exactly like the current cost pipeline
+10. respond as SSE with:
+   - heartbeat
+   - result
+   - done
+11. on parse failure, emit SSE error event with code parse_error
+
+Recommended implementation shape:
+- create a dedicated service file for brainstorm prompt building and response parsing
+- keep the route logic thin in app.ts
+- reuse the existing provider and billing/cost pipeline as much as possible
+
+After implementation, do not continue to frontend.
+Instead, verify only these things:
+1. POST /brainstorm with a valid session works
+2. the SSE stream contains heartbeat, result, and done
+3. the result has all 4 sections
+4. usage_events row is written
+5. cost_ledger row is written
+6. hard_stop path still blocks correctly if applicable
+
+At the end show me:
+- files changed
+- exact POST /brainstorm request example
+- exact SSE response example
+- exact usage_events row
+- exact cost_ledger row
+- whether M1 is complete
