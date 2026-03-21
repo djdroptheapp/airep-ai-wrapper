@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Nexsphere** is a ChatGPT-style chat product powered by NanoGPT. Traditional Chinese UI. Primary features: Chat + Brainstorm mode toggle, true token streaming over SSE, free tier (5 messages/month, kimi-k2.5:cloud only), paid tier (all models), message persistence in PostgreSQL.
+**Nexsphere** is a ChatGPT-style chat product powered by NanoGPT. Traditional Chinese UI. Primary features: Chat + Brainstorm mode toggle, true token streaming over SSE, free tier (5 messages/month, kimi-k2.5:cloud only), paid tier (all models), message persistence in PostgreSQL, per-user model preference settings with a full model catalog.
 
 **Brand colors**: bg `#1A1B26`, fg `#FFFFE8`, accent `#3D59A1`.
 

@@ -101,6 +101,16 @@ async function getAllowedModels(
   return getModelsForPlan(deps, planId);
 }
 
+async function getEnabledModelIds(
+  deps: AppDeps,
+  userId: string,
+  allowedModels: ModelDefinition[]
+): Promise<string[]> {
+  const prefs = await deps.repositories.userModelPrefs.findByUserId(userId);
+  const disabledIds = new Set(prefs.filter((p) => !p.enabled).map((p) => p.model_id));
+  return allowedModels.filter((m) => !disabledIds.has(m.id)).map((m) => m.id);
+}
+
 function buildUsageState(
   base: Omit<UsageState, "messages_used" | "messages_quota">,
   allEvents: UsageEvent[],
@@ -264,11 +274,15 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       install_id: user.install_id
     });
 
+    const allowedModels = await getAllowedModels(env, deps, user.id, planId);
+    const enabledModelIds = await getEnabledModelIds(deps, user.id, allowedModels);
+
     res.json({
       access_token: accessToken,
       user,
       entitlements: entitlement,
-      allowed_models: await getAllowedModels(env, deps, user.id, planId),
+      allowed_models: allowedModels,
+      enabled_model_ids: enabledModelIds,
       usage_state: usageState
     });
   });
@@ -282,6 +296,58 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
       models: await getAllowedModels(env, deps, user.id, planId)
     });
   });
+
+  app.get("/settings/models", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const entitlement = await deps.repositories.entitlements.getByUserId(user.id);
+    const planId = entitlement?.plan_id ?? "free";
+    const allowedIds = new Set(getModelsForPlan(deps, planId).map((m) => m.id));
+    const prefs = await deps.repositories.userModelPrefs.findByUserId(user.id);
+    const disabledMap = new Map(prefs.filter((p) => !p.enabled).map((p) => [p.model_id, true]));
+
+    const catalog = deps.models.map((m) => ({
+      id: m.id,
+      label: m.label,
+      description: m.description,
+      group: m.group,
+      min_plan: m.min_plan,
+      availability: m.availability,
+      allowed: allowedIds.has(m.id),
+      enabled: allowedIds.has(m.id) && !disabledMap.has(m.id)
+    }));
+
+    res.json({ catalog });
+  });
+
+  app.put(
+    "/settings/models/:modelId",
+    requireAuth(env, deps),
+    async (req: AuthenticatedRequest, res) => {
+      const user = req.currentUser!;
+      const modelId = String(req.params["modelId"] ?? "");
+      const body = req.body as { enabled?: unknown };
+
+      if (typeof body.enabled !== "boolean") {
+        res.status(400).json({ code: "invalid_request", message: "enabled must be a boolean" });
+        return;
+      }
+
+      const model = deps.models.find((m) => m.id === modelId);
+      if (!model) {
+        res.status(404).json({ code: "not_found", message: "Model not found" });
+        return;
+      }
+
+      await deps.repositories.userModelPrefs.upsert({
+        user_id: user.id,
+        model_id: modelId,
+        enabled: body.enabled,
+        updated_at: deps.now().toISOString()
+      });
+
+      res.json({ ok: true });
+    }
+  );
 
   app.get("/usage/me", requireAuth(env, deps), async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
@@ -441,6 +507,16 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
         message: isFree
           ? "免費方案僅支援 Kimi K2.5 模型"
           : "此模型不在您的方案內"
+      });
+      return;
+    }
+
+    const userPrefs = await deps.repositories.userModelPrefs.findByUserId(user.id);
+    const disabledByUser = userPrefs.find((p) => p.model_id === modelId && !p.enabled);
+    if (disabledByUser) {
+      res.status(403).json({
+        code: "model_not_enabled",
+        message: "此模型已停用，請至設定啟用後再試"
       });
       return;
     }

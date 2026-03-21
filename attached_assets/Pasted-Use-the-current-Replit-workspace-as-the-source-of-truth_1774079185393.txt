@@ -1,0 +1,64 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T010:
+model catalog + user model settings + composer-integrated model picker + file button placeholder.
+
+Important product rules:
+1. Nexphere is a consumer AI product, not a developer tool
+2. NanoGPT may offer many models, but the main chat UI must stay clean
+3. users should manage model visibility in personal settings
+4. only enabled models should appear in the composer model picker
+5. model picker should be visually integrated near the chat composer, similar in spirit to Codex / ChatGPT, not as a top-level control bar
+6. file handling is planned but not implemented yet
+7. add a file button placeholder only, disabled / coming soon
+8. keep Traditional Chinese UI by default
+
+Product behavior to implement:
+1. maintain two filters for models:
+   - plan-allowed models
+   - user-enabled models
+2. the composer model picker should show the intersection of those two lists
+3. free users:
+   - still limited to their free-allowed model set
+4. paid users:
+   - can enable more models from settings
+5. all NanoGPT-supported models can exist in the internal catalog,
+   but the settings UI should present them in a curated way
+
+Recommended UX:
+- Settings page or settings panel for model management
+- grouped model categories such as:
+  - 日常對話
+  - 深度思考
+  - 程式 / 技術
+  - 影像 / 多模態（if present, hidden or marked not yet active)
+- each model can be toggled on/off
+- only enabled + allowed models appear in composer dropdown
+
+Backend requirements:
+1. add a provider model catalog source
+2. add user model preference storage
+3. return both:
+   - allowed models
+   - enabled models
+4. validate selected model in /chat against:
+   - plan entitlement
+   - user-enabled settings
+5. do not remove existing free-tier quota logic
+6. do not change top-up pipeline in this task
+
+Frontend requirements:
+1. move the model selector closer to the composer
+2. add a settings entry point
+3. build a model settings UI
+4. add a disabled file/attachment button placeholder near the composer
+5. keep the UI premium, minimal, and not overcrowded
+
+At the end show me:
+1. files changed
+2. exact backend model catalog contract
+3. exact user model settings contract
+4. proof that composer only shows enabled + allowed models
+5. screenshot / description of the new composer area
+6. how the disabled file button is shown
+7. whether the site is ready for republish after T010

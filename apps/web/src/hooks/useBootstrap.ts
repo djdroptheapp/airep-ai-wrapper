@@ -26,6 +26,7 @@ export function useBootstrap() {
           user: data.user,
           entitlement: data.entitlements,
           models: data.allowed_models,
+          enabledModelIds: data.enabled_model_ids ?? data.allowed_models.map((m) => m.id),
           usageState: data.usage_state
         });
       })

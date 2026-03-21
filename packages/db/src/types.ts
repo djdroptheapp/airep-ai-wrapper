@@ -167,6 +167,18 @@ export interface ProviderTopupAttemptRow {
   attempted_at: string;
 }
 
+export interface UserModelPrefRow {
+  user_id: string;
+  model_id: string;
+  enabled: boolean;
+  updated_at: string;
+}
+
+export interface UserModelPrefsRepository {
+  findByUserId(userId: string): Promise<UserModelPrefRow[]>;
+  upsert(pref: UserModelPrefRow): Promise<void>;
+}
+
 export interface ProviderBalanceSnapshotsRepository {
   insert(snapshot: ProviderBalanceSnapshotRow): Promise<void>;
   findLatest(provider: string): Promise<ProviderBalanceSnapshotRow | null>;
@@ -200,6 +212,7 @@ export interface DatabaseRepositories {
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;
   modelPricingSnapshots: ModelPricingSnapshotsRepository;
+  userModelPrefs: UserModelPrefsRepository;
   providerBalanceSnapshots: ProviderBalanceSnapshotsRepository;
   providerTopupJobs: ProviderTopupJobsRepository;
   providerTopupAttempts: ProviderTopupAttemptsRepository;

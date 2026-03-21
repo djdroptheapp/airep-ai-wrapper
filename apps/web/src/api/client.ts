@@ -1,4 +1,5 @@
 import type {
+  ModelSettingsResponse,
   SessionResponse,
   UsageState,
   Entitlement,
@@ -35,6 +36,24 @@ export async function bootstrapSession(installId: string): Promise<SessionRespon
 export async function fetchUsage(token: string): Promise<UsageState> {
   const res = await fetch(`${BASE}/usage/me`, { headers: authHeaders(token) });
   return handleResponse<UsageState>(res);
+}
+
+export async function fetchModelSettings(token: string): Promise<ModelSettingsResponse> {
+  const res = await fetch(`${BASE}/settings/models`, { headers: authHeaders(token) });
+  return handleResponse<ModelSettingsResponse>(res);
+}
+
+export async function updateModelPref(
+  token: string,
+  modelId: string,
+  enabled: boolean
+): Promise<void> {
+  const res = await fetch(`${BASE}/settings/models/${encodeURIComponent(modelId)}`, {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify({ enabled })
+  });
+  await handleResponse<{ ok: boolean }>(res);
 }
 
 export async function fetchEntitlement(token: string): Promise<Entitlement> {

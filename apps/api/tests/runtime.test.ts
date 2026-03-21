@@ -51,6 +51,10 @@ function createFakeDatabaseRepositories(): DatabaseRepositories {
     messages: {
       async insert() {}
     },
+    userModelPrefs: {
+      async findByUserId() { return []; },
+      async upsert() {}
+    },
     providerBalanceSnapshots: {
       async insert() {},
       async findLatest() { return null; }

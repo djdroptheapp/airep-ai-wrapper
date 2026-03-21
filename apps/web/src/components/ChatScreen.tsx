@@ -2,6 +2,7 @@ import TopBar from "./TopBar.tsx";
 import QuotaBanner from "./QuotaBanner.tsx";
 import MessageList from "./MessageList.tsx";
 import Composer from "./Composer.tsx";
+import SettingsPanel from "./SettingsPanel.tsx";
 
 export default function ChatScreen() {
   return (
@@ -12,6 +13,7 @@ export default function ChatScreen() {
         <MessageList />
         <Composer />
       </div>
+      <SettingsPanel />
     </div>
   );
 }

@@ -12,13 +12,17 @@ interface ChatState {
   phase: ChatPhase;
   mode: ChatMode;
   conversationId: string | null;
+  selectedModelId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
 
   setMode: (mode: ChatMode) => void;
+  setSelectedModelId: (id: string) => void;
   sendMessage: (content: string) => Promise<void>;
   reset: () => void;
 }
+
+const FREE_MODEL = "kimi-k2.5:cloud";
 
 export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
@@ -26,6 +30,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   phase: "idle",
   mode: "chat",
   conversationId: null,
+  selectedModelId: null,
   errorCode: null,
   errorMessage: null,
 
@@ -33,17 +38,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ mode, messages: [], streamingContent: "", phase: "idle", conversationId: null, errorCode: null, errorMessage: null });
   },
 
+  setSelectedModelId: (id) => set({ selectedModelId: id }),
+
   sendMessage: async (content: string) => {
-    const { messages, mode, conversationId } = get();
-    const { token, models, entitlement } = useSessionStore.getState();
+    const { messages, mode, conversationId, selectedModelId } = get();
+    const { token, models, entitlement, enabledModelIds } = useSessionStore.getState();
 
     if (!token) return;
 
     const isFree = (entitlement?.plan_id ?? "free") === "free";
-    const freeModel = "kimi-k2.5:cloud";
-    const modelId = isFree
-      ? freeModel
-      : (models[0]?.id ?? freeModel);
+
+    let modelId: string;
+    if (isFree) {
+      modelId = FREE_MODEL;
+    } else if (selectedModelId && enabledModelIds.includes(selectedModelId)) {
+      modelId = selectedModelId;
+    } else {
+      const firstEnabled = models.find((m) => enabledModelIds.includes(m.id));
+      modelId = firstEnabled?.id ?? models[0]?.id ?? FREE_MODEL;
+    }
 
     const convId = conversationId ?? crypto.randomUUID();
     const newUserMsg: ChatMessage = { role: "user", content };

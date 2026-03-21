@@ -1,0 +1,158 @@
+import { useEffect, useRef } from "react";
+import { useSessionStore } from "../store/session.ts";
+import type { ModelCatalogEntry } from "../api/types.ts";
+
+function groupBy<T>(arr: T[], key: (item: T) => string): Record<string, T[]> {
+  return arr.reduce<Record<string, T[]>>((acc, item) => {
+    const k = key(item);
+    if (!acc[k]) acc[k] = [];
+    acc[k].push(item);
+    return acc;
+  }, {});
+}
+
+function ModelRow({ model }: { model: ModelCatalogEntry }) {
+  const toggleModelEnabled = useSessionStore((s) => s.toggleModelEnabled);
+  const entitlement = useSessionStore((s) => s.entitlement);
+  const isPaid = (entitlement?.plan_id ?? "free") !== "free";
+
+  const isLocked = !model.allowed || model.availability === "disabled";
+  const isComingSoon = model.availability === "disabled";
+
+  function handleToggle() {
+    if (isLocked) return;
+    toggleModelEnabled(model.id, !model.enabled);
+  }
+
+  return (
+    <div className="flex items-center gap-3 py-3 px-1">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-nx-fg text-sm font-medium truncate">{model.label}</span>
+          {!isPaid && model.min_plan === "paid" && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-nx-dim text-nx-muted uppercase tracking-wider shrink-0">
+              付費
+            </span>
+          )}
+          {isComingSoon && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-nx-dim text-nx-muted uppercase tracking-wider shrink-0">
+              即將推出
+            </span>
+          )}
+        </div>
+        <p className="text-nx-muted text-xs mt-0.5 leading-relaxed">{model.description}</p>
+      </div>
+
+      <button
+        onClick={handleToggle}
+        disabled={isLocked}
+        aria-label={model.enabled ? "停用" : "啟用"}
+        className={`shrink-0 relative w-10 h-5 rounded-full transition-colors duration-200 focus:outline-none ${
+          isLocked
+            ? "bg-nx-dim opacity-40 cursor-not-allowed"
+            : model.enabled
+              ? "bg-nx-accent cursor-pointer"
+              : "bg-nx-dim cursor-pointer"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+            model.enabled && !isLocked ? "translate-x-5" : "translate-x-0"
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
+export default function SettingsPanel() {
+  const settingsOpen = useSessionStore((s) => s.settingsOpen);
+  const closeSettings = useSessionStore((s) => s.closeSettings);
+  const modelCatalog = useSessionStore((s) => s.modelCatalog);
+  const refreshModelSettings = useSessionStore((s) => s.refreshModelSettings);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      void refreshModelSettings();
+    }
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && settingsOpen) closeSettings();
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [settingsOpen, closeSettings]);
+
+  if (!settingsOpen) return null;
+
+  const grouped = groupBy(modelCatalog, (m) => m.group);
+  const groupOrder = ["日常對話", "深度思考", "程式 / 技術", "影像 / 多模態"];
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div
+        className="absolute inset-0 bg-black/50"
+        onClick={closeSettings}
+        aria-hidden="true"
+      />
+
+      <div
+        ref={panelRef}
+        className="relative z-10 w-full max-w-sm bg-nx-bg border-l border-nx-border flex flex-col h-full"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-nx-border shrink-0">
+          <h2 className="text-nx-fg font-semibold text-base">設定</h2>
+          <button
+            onClick={closeSettings}
+            className="text-nx-muted hover:text-nx-fg transition-colors p-1 rounded-lg"
+            aria-label="關閉設定"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+          <div>
+            <h3 className="text-nx-muted text-xs font-medium uppercase tracking-wider mb-3">
+              AI 模型
+            </h3>
+
+            {modelCatalog.length === 0 ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="w-4 h-4 border border-nx-border border-t-nx-muted rounded-full animate-spin" />
+              </div>
+            ) : (
+              <div className="divide-y divide-nx-border/50">
+                {groupOrder.map((groupName) => {
+                  const models = grouped[groupName];
+                  if (!models || models.length === 0) return null;
+                  return (
+                    <div key={groupName} className="py-3 first:pt-0 last:pb-0">
+                      <p className="text-nx-muted text-[11px] font-semibold uppercase tracking-wider mb-1">
+                        {groupName}
+                      </p>
+                      <div className="divide-y divide-nx-border/30">
+                        {models.map((m) => (
+                          <ModelRow key={m.id} model={m} />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-nx-border shrink-0">
+          <p className="text-nx-muted text-xs text-center">只有啟用的模型會出現在對話選擇器中</p>
+        </div>
+      </div>
+    </div>
+  );
+}

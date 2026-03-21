@@ -10,7 +10,8 @@ import type {
   TopupJobStatus,
   RevenueCatEvent,
   UsageEvent,
-  User
+  User,
+  UserModelPref
 } from "../types.js";
 
 function mapUserStatus(status: string): User["status"] {
@@ -148,6 +149,15 @@ export function adaptDatabaseRepositories(
       },
       upsert(snapshot) {
         return repositories.modelPricingSnapshots.upsert(snapshot);
+      }
+    },
+    userModelPrefs: {
+      async findByUserId(userId) {
+        const rows = await repositories.userModelPrefs.findByUserId(userId);
+        return rows.map((r) => ({ ...r } as UserModelPref));
+      },
+      async upsert(pref: UserModelPref) {
+        return repositories.userModelPrefs.upsert(pref);
       }
     },
     providerBalanceSnapshots: {

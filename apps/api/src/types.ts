@@ -140,10 +140,24 @@ export interface AdminControl {
 export interface ModelDefinition {
   id: string;
   label: string;
+  description: string;
+  group: string;
   supports_stream: boolean;
   tier: ModelTier;
   availability: "active" | "disabled";
   min_plan: PlanTier;
+}
+
+export interface UserModelPref {
+  user_id: string;
+  model_id: string;
+  enabled: boolean;
+  updated_at: string;
+}
+
+export interface UserModelPrefsRepository {
+  findByUserId(userId: string): Promise<UserModelPref[]>;
+  upsert(pref: UserModelPref): Promise<void>;
 }
 
 export interface UsageState {
@@ -166,6 +180,7 @@ export interface InMemoryStore {
   pricingSnapshots: Map<string, PricingSnapshot>;
   featureFlags: FeatureFlag[];
   adminControls: AdminControl[];
+  userModelPrefs: Map<string, UserModelPref>;
   providerBalanceSnapshots: ProviderBalanceSnapshot[];
   providerTopupJobs: ProviderTopupJob[];
   providerTopupAttempts: ProviderTopupAttempt[];
@@ -285,6 +300,7 @@ export interface AppRepositories {
   revenuecatWebhookEvents: RevenueCatWebhookEventsRepository;
   costLedger: CostLedgerRepository;
   modelPricingSnapshots: ModelPricingSnapshotsRepository;
+  userModelPrefs: UserModelPrefsRepository;
   providerBalanceSnapshots: ProviderBalanceSnapshotsRepository;
   providerTopupJobs: ProviderTopupJobsRepository;
   providerTopupAttempts: ProviderTopupAttemptsRepository;

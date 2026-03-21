@@ -2,6 +2,72 @@ import { useRef, useState } from "react";
 import { useChatStore } from "../store/chat.ts";
 import { useSessionStore } from "../store/session.ts";
 
+function ModelSelector() {
+  const selectedModelId = useChatStore((s) => s.selectedModelId);
+  const setSelectedModelId = useChatStore((s) => s.setSelectedModelId);
+  const models = useSessionStore((s) => s.models);
+  const enabledModelIds = useSessionStore((s) => s.enabledModelIds);
+  const entitlement = useSessionStore((s) => s.entitlement);
+  const [open, setOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const isFree = (entitlement?.plan_id ?? "free") === "free";
+  if (isFree) return null;
+
+  const availableModels = models.filter((m) => enabledModelIds.includes(m.id));
+  if (availableModels.length <= 1) return null;
+
+  const currentId = selectedModelId && enabledModelIds.includes(selectedModelId)
+    ? selectedModelId
+    : availableModels[0]?.id ?? null;
+  const currentModel = availableModels.find((m) => m.id === currentId);
+
+  function handleSelect(id: string) {
+    setSelectedModelId(id);
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-nx-bg border border-nx-border text-nx-muted hover:text-nx-fg hover:border-nx-accent/60 transition-colors text-xs"
+      >
+        <span>{currentModel?.label ?? "選擇模型"}</span>
+        <svg
+          className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="absolute bottom-full mb-1.5 left-0 z-20 bg-nx-surface border border-nx-border rounded-xl shadow-lg overflow-hidden min-w-[180px]">
+          {availableModels.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => handleSelect(m.id)}
+              className={`w-full text-left px-3 py-2 text-xs transition-colors ${
+                m.id === currentId
+                  ? "bg-nx-accent/20 text-nx-fg"
+                  : "text-nx-muted hover:bg-nx-dim hover:text-nx-fg"
+              }`}
+            >
+              <div className="font-medium">{m.label}</div>
+              {m.description && (
+                <div className="text-[10px] mt-0.5 opacity-70 leading-relaxed">{m.description}</div>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Composer() {
   const phase = useChatStore((s) => s.phase);
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -73,6 +139,26 @@ export default function Composer() {
             </svg>
           )}
         </button>
+      </div>
+
+      <div className="flex items-center gap-2 max-w-3xl mx-auto mt-2">
+        <button
+          disabled
+          title="附件功能即將推出"
+          className="flex items-center gap-1 text-nx-muted/40 text-xs cursor-not-allowed"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.8}
+              d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
+            />
+          </svg>
+          <span>附件</span>
+        </button>
+
+        <ModelSelector />
       </div>
     </div>
   );

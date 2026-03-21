@@ -1,10 +1,27 @@
 export interface Model {
   id: string;
   label: string;
+  description: string;
+  group: string;
   supports_stream: boolean;
   tier: string;
-  availability: "active" | "inactive";
+  availability: "active" | "inactive" | "disabled";
   min_plan: "free" | "paid";
+}
+
+export interface ModelCatalogEntry {
+  id: string;
+  label: string;
+  description: string;
+  group: string;
+  min_plan: "free" | "paid";
+  availability: "active" | "disabled";
+  allowed: boolean;
+  enabled: boolean;
+}
+
+export interface ModelSettingsResponse {
+  catalog: ModelCatalogEntry[];
 }
 
 export type CapState = "normal" | "soft_warning" | "downgraded" | "hard_stop";
@@ -45,6 +62,7 @@ export interface SessionResponse {
   user: User;
   entitlements: Entitlement;
   allowed_models: Model[];
+  enabled_model_ids: string[];
   usage_state: UsageState;
 }
 

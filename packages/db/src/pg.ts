@@ -11,6 +11,7 @@ import type {
   ProviderTopupJobRow,
   RevenueCatWebhookEventRow,
   UsageEventRow,
+  UserModelPrefRow,
   UserRow
 } from "./types.js";
 
@@ -335,6 +336,27 @@ export function createPgRepositories(pool: Pool): DatabaseRepositories {
             snapshot.effective_to,
             snapshot.fetched_at
           ]
+        );
+      }
+    },
+    userModelPrefs: {
+      async findByUserId(userId) {
+        const result = await pool.query<UserModelPrefRow>(
+          "select * from user_model_prefs where user_id = $1",
+          [userId]
+        );
+        return result.rows;
+      },
+      async upsert(pref) {
+        await pool.query(
+          `
+            insert into user_model_prefs (user_id, model_id, enabled, updated_at)
+            values ($1, $2, $3, $4)
+            on conflict (user_id, model_id) do update set
+              enabled = excluded.enabled,
+              updated_at = excluded.updated_at
+          `,
+          [pref.user_id, pref.model_id, pref.enabled, pref.updated_at]
         );
       }
     },

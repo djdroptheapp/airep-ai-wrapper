@@ -21,6 +21,8 @@ import type {
   UsageEvent,
   UsageEventsRepository,
   User,
+  UserModelPref,
+  UserModelPrefsRepository,
   UsersRepository,
   EntitlementsRepository,
   CostLedgerRepository
@@ -137,6 +139,17 @@ function createMessagesRepository(store: InMemoryStore): MessagesRepository {
   };
 }
 
+function createUserModelPrefsRepository(store: InMemoryStore): UserModelPrefsRepository {
+  return {
+    async findByUserId(userId) {
+      return [...store.userModelPrefs.values()].filter((p) => p.user_id === userId);
+    },
+    async upsert(pref: UserModelPref) {
+      store.userModelPrefs.set(`${pref.user_id}:${pref.model_id}`, pref);
+    }
+  };
+}
+
 function createProviderBalanceSnapshotsRepository(
   store: InMemoryStore
 ): ProviderBalanceSnapshotsRepository {
@@ -213,6 +226,7 @@ export function createInMemoryRepositories(store: InMemoryStore): AppRepositorie
     revenuecatWebhookEvents: createRevenueCatWebhookEventsRepository(store),
     costLedger: createCostLedgerRepository(store),
     modelPricingSnapshots: createModelPricingSnapshotsRepository(store),
+    userModelPrefs: createUserModelPrefsRepository(store),
     providerBalanceSnapshots: createProviderBalanceSnapshotsRepository(store),
     providerTopupJobs: createProviderTopupJobsRepository(store),
     providerTopupAttempts: createProviderTopupAttemptsRepository(store)
@@ -231,6 +245,7 @@ export function createEmptyInMemoryStore(): InMemoryStore {
     pricingSnapshots: new Map<string, PricingSnapshot>(),
     featureFlags: [],
     adminControls: [],
+    userModelPrefs: new Map<string, UserModelPref>(),
     providerBalanceSnapshots: [],
     providerTopupJobs: [],
     providerTopupAttempts: []
