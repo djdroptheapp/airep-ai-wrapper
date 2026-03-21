@@ -1,4 +1,5 @@
 import type {
+  BrainstormResult,
   ModelSettingsResponse,
   SessionResponse,
   UsageState,
@@ -66,6 +67,8 @@ export interface StreamChatCallbacks {
   onUsage: (evt: ChatUsageEvent) => void;
   onDone: (evt: { request_id: string; conversation_id: string }) => void;
   onError: (err: Error & { code?: string }) => void;
+  onAgentProgress?: (p: { agent: string; status: string; summary?: string }) => void;
+  onBrainstormResult?: (result: BrainstormResult) => void;
 }
 
 export async function streamChat(
@@ -140,6 +143,10 @@ export async function streamChat(
             callbacks.onUsage(parsed as ChatUsageEvent);
           } else if (event === "done") {
             callbacks.onDone(parsed as { request_id: string; conversation_id: string });
+          } else if (event === "agent_progress") {
+            callbacks.onAgentProgress?.(parsed as { agent: string; status: string; summary?: string });
+          } else if (event === "brainstorm_result") {
+            callbacks.onBrainstormResult?.(parsed as BrainstormResult);
           } else if (event === "error") {
             const e = parsed as { code: string; message: string };
             callbacks.onError(Object.assign(new Error(e.message), { code: e.code }));

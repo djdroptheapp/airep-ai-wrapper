@@ -66,9 +66,24 @@ export interface SessionResponse {
   usage_state: UsageState;
 }
 
+export type BrainstormAgentName = "coordinator" | "research" | "logic" | "creative";
+
+export interface BrainstormAgentSummary {
+  agent: BrainstormAgentName;
+  label: string;
+  summary: string;
+}
+
+export interface BrainstormResult {
+  agents: BrainstormAgentSummary[];
+  synthesis: string;
+  next_actions: string[];
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  brainstormResult?: BrainstormResult;
 }
 
 export interface ChatUsageEvent {

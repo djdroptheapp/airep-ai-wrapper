@@ -1,0 +1,60 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T011:
+implement Brainstorming Mode V1 for Nexphere.
+
+Important product rules:
+1. this is a consumer AI product, not a research demo
+2. do not build a heavy 4-window parallel spectacle in V1
+3. keep the primary UI as a single chat thread
+4. Brainstorming Mode should feel meaningfully stronger than normal chat
+5. use a 4-agent internal structure, but present it in a clean productized way
+6. do not expose raw chain-of-thought
+7. show agent summaries, final synthesis, and actionable next steps
+
+Agent structure for V1:
+- Coordinator
+- Research
+- Logic
+- Creative
+
+Behavior:
+1. when mode = brainstorming, backend runs a 4-agent orchestration flow
+2. first gather the user’s prompt from the thread as usual
+3. run the internal 4-agent process
+4. produce:
+   - short summary for each agent
+   - final synthesis
+   - next actions
+5. render all of this inside the existing chat thread UX
+
+V1 presentation requirement:
+- keep one main chat thread
+- add collapsible agent-summary blocks in the assistant response
+- clearly label the final synthesis
+- clearly label next actions
+- do not create a separate page
+- do not create a separate static form
+- do not create 4 independent full chat columns yet
+
+Technical rules:
+1. support max 2 internal refinement rounds
+2. enforce timeout and forced synthesis
+3. preserve existing quota logic
+4. preserve existing pricing / usage_events / cost_ledger behavior
+5. do not refactor unrelated model settings code
+6. leave room for a future Heavy Mode hook, but do not implement it now
+
+What I want from this task:
+1. implement the V1 backend orchestration
+2. implement the V1 frontend rendering
+3. make the result feel premium and understandable
+4. keep it lightweight enough for the current backend to handle
+
+At the end show me:
+1. files changed
+2. exact brainstorming orchestration flow
+3. how the 4 agents are represented in code
+4. how infinite loop is prevented
+5. how the final assistant response is rendered in the chat thread
+6. whether the site is ready for republish after T011

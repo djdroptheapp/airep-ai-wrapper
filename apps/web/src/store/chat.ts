@@ -1,10 +1,17 @@
 import { create } from "zustand";
 import { streamChat } from "../api/client.ts";
 import { useSessionStore } from "./session.ts";
-import type { ChatMessage } from "../api/types.ts";
+import type { BrainstormResult, ChatMessage } from "../api/types.ts";
 
 export type ChatMode = "chat" | "brainstorm";
 export type ChatPhase = "idle" | "streaming" | "error";
+
+export interface AgentProgressEntry {
+  agent: string;
+  label: string;
+  status: "thinking" | "done";
+  summary?: string;
+}
 
 interface ChatState {
   messages: ChatMessage[];
@@ -15,6 +22,8 @@ interface ChatState {
   selectedModelId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
+  agentProgress: AgentProgressEntry[];
+  pendingBrainstormResult: BrainstormResult | null;
 
   setMode: (mode: ChatMode) => void;
   setSelectedModelId: (id: string) => void;
@@ -23,6 +32,13 @@ interface ChatState {
 }
 
 const FREE_MODEL = "kimi-k2.5:cloud";
+
+const AGENT_LABEL_MAP: Record<string, string> = {
+  coordinator: "協調者",
+  research: "研究",
+  logic: "邏輯分析",
+  creative: "創意發想"
+};
 
 export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
@@ -33,9 +49,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
   selectedModelId: null,
   errorCode: null,
   errorMessage: null,
+  agentProgress: [],
+  pendingBrainstormResult: null,
 
   setMode: (mode) => {
-    set({ mode, messages: [], streamingContent: "", phase: "idle", conversationId: null, errorCode: null, errorMessage: null });
+    set({
+      mode,
+      messages: [],
+      streamingContent: "",
+      phase: "idle",
+      conversationId: null,
+      errorCode: null,
+      errorMessage: null,
+      agentProgress: [],
+      pendingBrainstormResult: null
+    });
   },
 
   setSelectedModelId: (id) => set({ selectedModelId: id }),
@@ -68,7 +96,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       phase: "streaming",
       conversationId: convId,
       errorCode: null,
-      errorMessage: null
+      errorMessage: null,
+      agentProgress: [],
+      pendingBrainstormResult: null
     });
 
     await streamChat(
@@ -86,14 +116,38 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onUsage: () => {
           useSessionStore.getState().refreshUsage();
         },
+        onAgentProgress: (p) => {
+          set((s) => {
+            const existing = s.agentProgress.findIndex((e) => e.agent === p.agent);
+            const entry: AgentProgressEntry = {
+              agent: p.agent,
+              label: AGENT_LABEL_MAP[p.agent] ?? p.agent,
+              status: p.status as "thinking" | "done",
+              summary: p.summary
+            };
+            if (existing >= 0) {
+              const updated = [...s.agentProgress];
+              updated[existing] = entry;
+              return { agentProgress: updated };
+            }
+            return { agentProgress: [...s.agentProgress, entry] };
+          });
+        },
+        onBrainstormResult: (result) => {
+          set({ pendingBrainstormResult: result });
+        },
         onDone: ({ conversation_id }) => {
-          const { streamingContent } = get();
-          const assistantMsg: ChatMessage = { role: "assistant", content: streamingContent };
+          const { streamingContent, pendingBrainstormResult } = get();
+          const assistantMsg: ChatMessage = pendingBrainstormResult
+            ? { role: "assistant", content: pendingBrainstormResult.synthesis, brainstormResult: pendingBrainstormResult }
+            : { role: "assistant", content: streamingContent };
           set((s) => ({
             messages: [...s.messages, assistantMsg],
             streamingContent: "",
             phase: "idle",
-            conversationId: conversation_id
+            conversationId: conversation_id,
+            agentProgress: [],
+            pendingBrainstormResult: null
           }));
         },
         onError: (err) => {
@@ -102,7 +156,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             streamingContent: "",
             phase: "error",
             errorCode: code ?? "unknown",
-            errorMessage: err.message
+            errorMessage: err.message,
+            agentProgress: [],
+            pendingBrainstormResult: null
           });
         }
       }
@@ -116,7 +172,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       phase: "idle",
       conversationId: crypto.randomUUID(),
       errorCode: null,
-      errorMessage: null
+      errorMessage: null,
+      agentProgress: [],
+      pendingBrainstormResult: null
     });
   }
 }));

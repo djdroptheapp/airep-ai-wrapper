@@ -16,6 +16,10 @@ import {
   parseBrainstormResponse,
   type BrainstormSections
 } from "./services/brainstorm.js";
+import {
+  runBrainstormOrchestration,
+  BRAINSTORM_ORCHESTRATION_TIMEOUT_MS
+} from "./services/brainstorm-orchestrator.js";
 import type {
   AppDeps,
   AppEnv,
@@ -534,24 +538,130 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
 
     const mode = parsed.data.mode;
     const userMessages = parsed.data.messages;
-    let messagesForProvider: Array<{ role: string; content: string }> = [...userMessages];
-
-    if (mode === "brainstorm") {
-      const userTurnCount = userMessages.filter((m) => m.role === "user").length;
-      const systemContent = userTurnCount >= 3 ? BRAINSTORM_FORCE_PROMPT : BRAINSTORM_CLARIFY_PROMPT;
-      messagesForProvider = [{ role: "system", content: systemContent }, ...userMessages];
-    }
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders();
 
+    if (mode === "brainstorm") {
+      const heartbeat = setInterval(() => {
+        res.write("event: heartbeat\ndata: {}\n\n");
+      }, 8000);
+
+      let orchResult: Awaited<ReturnType<typeof runBrainstormOrchestration>>;
+      try {
+        orchResult = await Promise.race([
+          runBrainstormOrchestration(
+            deps.provider,
+            modelId,
+            userMessages,
+            (agent, status, summary) => {
+              res.write(
+                `event: agent_progress\ndata: ${JSON.stringify({ agent, status, summary })}\n\n`
+              );
+            }
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error("brainstorm_timeout")),
+              BRAINSTORM_ORCHESTRATION_TIMEOUT_MS
+            )
+          )
+        ]);
+      } catch (err) {
+        clearInterval(heartbeat);
+        const isTimeout = err instanceof Error && err.message === "brainstorm_timeout";
+        res.write(
+          `event: error\ndata: ${JSON.stringify({
+            code: isTimeout ? "brainstorm_timeout" : "provider_error",
+            message: isTimeout
+              ? "腦力激盪逾時，請重試"
+              : err instanceof Error
+                ? err.message
+                : "未知錯誤"
+          })}\n\n`
+        );
+        res.end();
+        return;
+      }
+
+      clearInterval(heartbeat);
+
+      res.write(
+        `event: brainstorm_result\ndata: ${JSON.stringify({
+          agents: orchResult.agents,
+          synthesis: orchResult.synthesis,
+          next_actions: orchResult.next_actions
+        })}\n\n`
+      );
+
+      const pricingSnapshot = await resolvePricingSnapshot(deps, modelId);
+      const hasProviderCost = orchResult.totalActualCostUsd > 0;
+      const estimatedCostUsd = hasProviderCost
+        ? orchResult.totalEstimatedCostUsd
+        : computeUsdCost(orchResult.totalPromptTokens, orchResult.totalCompletionTokens, pricingSnapshot);
+      const actualCostUsd = hasProviderCost ? orchResult.totalActualCostUsd : estimatedCostUsd;
+
+      await deps.repositories.usageEvents.upsert({
+        request_id: idempotencyKey,
+        user_id: user.id,
+        conversation_id: conversationId,
+        model_id: modelId,
+        status: "success",
+        prompt_tokens: orchResult.totalPromptTokens,
+        completion_tokens: orchResult.totalCompletionTokens,
+        estimated_cost_usd: estimatedCostUsd,
+        actual_cost_usd: actualCostUsd,
+        cap_state: baseUsageState.cap_state,
+        error_code: null,
+        created_at: deps.now().toISOString()
+      });
+
+      await deps.repositories.costLedger.insert({
+        usage_event_id: idempotencyKey,
+        pricing_snapshot_id: pricingSnapshot.id,
+        cogs_usd: actualCostUsd,
+        billable: true,
+        reason: hasProviderCost ? "brainstorm_orchestration" : "brainstorm_orchestration_token_estimate",
+        currency: "USD",
+        created_at: deps.now().toISOString()
+      });
+
+      await deps.repositories.messages.insert({
+        id: crypto.randomUUID(),
+        conversation_id: conversationId,
+        user_id: user.id,
+        role: "assistant",
+        content: orchResult.synthesis,
+        model_id: modelId,
+        request_id: idempotencyKey,
+        prompt_tokens: orchResult.totalPromptTokens,
+        completion_tokens: orchResult.totalCompletionTokens,
+        created_at: deps.now().toISOString(),
+        deleted_at: null
+      });
+
+      res.write(
+        `event: usage\ndata: ${JSON.stringify({
+          actual_cost_usd: actualCostUsd,
+          estimated_cost_usd: estimatedCostUsd,
+          model_id: modelId,
+          conversation_id: conversationId
+        })}\n\n`
+      );
+      res.write(
+        `event: done\ndata: ${JSON.stringify({ request_id: idempotencyKey, conversation_id: conversationId })}\n\n`
+      );
+      res.end();
+      return;
+    }
+
     let providerResult: Awaited<ReturnType<typeof deps.provider.streamChat>>;
     try {
       providerResult = await deps.provider.streamChat({
         modelId,
-        messages: messagesForProvider,
+        messages: userMessages,
         onChunk: (chunk) => {
           res.write(`event: delta\ndata: ${JSON.stringify({ content: chunk })}\n\n`);
         }

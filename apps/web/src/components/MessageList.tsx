@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useChatStore } from "../store/chat.ts";
+import BrainstormMessage from "./BrainstormMessage.tsx";
+import BrainstormProgress from "./BrainstormProgress.tsx";
 
 function TypingDots() {
   return (
@@ -42,7 +44,7 @@ export default function MessageList() {
       <div className="flex-1 flex flex-col items-center justify-center px-6 select-none">
         <p className="text-nx-muted text-sm text-center leading-relaxed max-w-xs">
           {mode === "brainstorm"
-            ? "描述你想腦力激盪的主題，AI 會先提問澄清，再輸出結構化的想法。"
+            ? "描述你想腦力激盪的主題，四位 AI 分析師將從不同角度為你探索，並產出綜合分析與行動方案。"
             : "開始對話。"}
         </p>
       </div>
@@ -60,6 +62,8 @@ export default function MessageList() {
             <div className="max-w-[80%] bg-nx-accent/20 border border-nx-accent/30 text-nx-fg rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed">
               {msg.content}
             </div>
+          ) : msg.brainstormResult ? (
+            <BrainstormMessage result={msg.brainstormResult} />
           ) : (
             <div
               className="max-w-[85%] text-nx-fg text-sm leading-relaxed"
@@ -71,7 +75,9 @@ export default function MessageList() {
 
       {phase === "streaming" && (
         <div className="flex justify-start">
-          {streamingContent ? (
+          {mode === "brainstorm" ? (
+            <BrainstormProgress />
+          ) : streamingContent ? (
             <div
               className="max-w-[85%] text-nx-fg text-sm leading-relaxed"
               dangerouslySetInnerHTML={{ __html: parseContent(streamingContent) }}
