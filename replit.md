@@ -8,7 +8,8 @@ A full-stack AI chat application that wraps LLM providers with built-in cost con
 
 This is an **npm workspaces monorepo**:
 
-- **`apps/api/`** — Express + TypeScript REST API (backend)
+- **`apps/api/`** — Express + TypeScript REST API (backend, port 5000)
+- **`apps/web/`** — React 18 + Vite chat UI (frontend, port 5173 dev)
 - **`apps/mobile/`** — React Native / Expo mobile app (not deployed here)
 - **`packages/db/`** — PostgreSQL schema, migrations, and pg client
 - **`packages/config/`** — Shared model catalog config
@@ -17,6 +18,7 @@ This is an **npm workspaces monorepo**:
 
 ## Tech Stack
 
+### Backend (`apps/api/`)
 - **Runtime**: Node.js 20
 - **Language**: TypeScript (compiled via `tsc`, dev via `tsx watch`)
 - **Framework**: Express
@@ -24,6 +26,15 @@ This is an **npm workspaces monorepo**:
 - **Auth**: JWT (`jsonwebtoken`)
 - **Validation**: Zod
 - **Testing**: Vitest
+
+### Frontend (`apps/web/`)
+- **Framework**: React 18 + Vite
+- **Language**: TypeScript
+- **Styling**: Tailwind CSS v3
+- **State**: zustand (session store + chat store)
+- **Data fetching**: TanStack Query v5
+- **Streaming**: native fetch + `ReadableStream` SSE parser
+- **API contract**: documented in `apps/web/API_CONTRACT.md`
 
 ## Development
 

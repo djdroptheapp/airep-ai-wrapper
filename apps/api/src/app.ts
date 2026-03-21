@@ -19,7 +19,7 @@ import type {
 
 const sessionSchema = z.object({
   install_id: z.string().min(1),
-  platform: z.enum(["android", "ios"]),
+  platform: z.enum(["android", "ios", "web"]),
   app_version: z.string().min(1)
 });
 
