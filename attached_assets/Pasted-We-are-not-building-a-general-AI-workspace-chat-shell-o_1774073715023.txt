@@ -1,0 +1,68 @@
+We are not building a general AI workspace, chat shell, or plugin system.
+
+We are building one fixed built-in website feature:
+a single brainstorming page with a fixed workflow and fixed output template.
+
+Important product rules:
+1. do not turn this into a generic chat app
+2. do not add extensibility, plugins, tools, workspaces, RAG, file upload, or agents
+3. do not overengineer
+4. keep the existing backend cost-control pipeline
+5. keep Traditional Chinese output by default
+6. prioritize execution over flexibility
+
+First, inspect the current repo and tell me the real current state:
+- whether apps/web already exists or not
+- whether the backend is currently using the real NanoGPT provider or still stubbed locally
+- whether production build currently supports serving a web frontend
+- whether GitHub / local repo / current Replit workspace appear out of sync
+
+Then propose the smallest meaningful implementation plan for this exact feature:
+
+Feature to build:
+A single built-in brainstorming page for the website.
+
+User input fields:
+- topic
+- goal
+- context
+- constraints
+
+System behavior:
+- call one fixed backend workflow
+- do not expose freeform model selection in the website UI
+- default to the cheaper model unless existing cap logic forces fallback
+- produce a fixed structured result, not raw free chat
+
+Required output sections:
+1. problem_reframe
+2. idea_list
+3. top_3
+4. next_steps
+
+Backend requirements:
+- add a dedicated POST /brainstorm route instead of reusing /chat directly in the website UI
+- internally it may reuse the provider and cost pipeline
+- preserve usage_events and cost_ledger recording
+- preserve existing cap logic
+- keep response streaming if practical, but keep the frontend contract simple and fixed
+- keep the API decision-complete and concrete
+
+Frontend requirements:
+- if apps/web does not exist, propose creating it in this monorepo
+- build one single page only
+- include input form, result sections, loading state, error state, usage badge, and entitlement state
+- no multi-page app, no dashboard, no plugin UI
+
+What I want from you:
+1. a clear repo-state assessment
+2. one recommended implementation path only
+3. exact API contract for POST /brainstorm
+4. exact frontend page structure
+5. exact milestone order
+6. exact files to create or modify
+7. risks or blockers that matter
+
+Do not start coding yet.
+Do not give multiple vague options.
+Give one concrete implementation plan that another engineer can execute immediately.
