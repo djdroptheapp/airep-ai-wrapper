@@ -7,6 +7,7 @@ import { projectRevenueCatWebhook } from "./services/billing.js";
 import { signSessionToken, verifySessionToken } from "./services/auth.js";
 import { getUsageState } from "./services/cost-control.js";
 import { checkAndMaybeTopUp } from "./services/balance-monitor.js";
+import { createDefaultExecutor, executeTopupJob } from "./services/topup-executor.js";
 import { createRuntimeDeps } from "./runtime.js";
 import { DEFAULT_PRICING_SNAPSHOTS, computeUsdCost } from "./config/pricing.js";
 import {
@@ -488,6 +489,41 @@ export function createApp(input?: { env?: AppEnv; deps?: AppDeps }) {
     } catch (err) {
       res.status(500).json({
         code: "balance_check_failed",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post("/admin/topup/execute-pending", async (req, res) => {
+    if (req.header("x-admin-api-key") !== env.ADMIN_API_KEY) {
+      res.status(401).json({ code: "unauthorized", message: "Invalid admin api key" });
+      return;
+    }
+
+    const pendingJob = await deps.repositories.providerTopupJobs.findPendingOrProcessing("nanogpt");
+    if (!pendingJob || pendingJob.status !== "pending") {
+      res.status(404).json({ code: "no_pending_job", message: "No pending top-up jobs for nanogpt" });
+      return;
+    }
+
+    const executor = createDefaultExecutor();
+    try {
+      const { attempt, final_status } = await executeTopupJob(deps, pendingJob, executor);
+      res.json({
+        executor: executor.name,
+        job: {
+          ...pendingJob,
+          status: final_status,
+          completed_at: attempt.attempted_at,
+          error_message: attempt.error_message,
+          updated_at: attempt.attempted_at
+        },
+        attempt,
+        final_status
+      });
+    } catch (err) {
+      res.status(500).json({
+        code: "execution_failed",
         message: err instanceof Error ? err.message : String(err)
       });
     }

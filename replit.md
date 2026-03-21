@@ -94,6 +94,53 @@ Set in `.replit` `[userenv.shared]`:
   All non-API GET routes return `index.html` (SPA fallback).
   See `DEPLOY_FIX.md` for full dev vs prod routing explanation.
 
+## Nano Provider Top-up Executor (T013)
+
+**Goal**: Replace stub executor with a real `NanoGptTopupExecutor` that makes live HTTP calls to the NanoGPT API.
+
+**Files changed**:
+- `apps/api/src/services/topup-executor.ts` — full rewrite: `NanoGptTopupExecutor`, `createDefaultExecutor()` factory, `executeTopupJob()` returning `{ attempt, final_status }`
+- `apps/api/src/app.ts` — new endpoint `POST /admin/topup/execute-pending`
+
+**Executor interface** (`PaymentExecutor`):
+```typescript
+interface PaymentExecutor {
+  name: string;
+  execute(job: ProviderTopupJob): Promise<{
+    success: boolean;
+    response_json: string;    // always present: includes http_status, tx_hash, amount, raw
+    error_message: string | null;
+  }>;
+}
+```
+
+**Job state transitions**:
+- `pending` → `processing` (execute-pending picks up and marks it)
+- `processing` → `succeeded` (2xx from NanoGPT top-up endpoint)
+- `processing` → `failed` (non-2xx or network error; error_message set)
+
+**Duplicate prevention**:
+- `checkAndMaybeTopUp()` calls `findPendingOrProcessing()` before creating a new job
+- Only blocks on `pending` or `processing` status; `failed` jobs allow a fresh attempt
+- `execute-pending` also checks — returns 404 if no `pending` job exists
+
+**Executor env var precedence** (most specific wins):
+1. `NANOGPT_TOPUP_BASE_URL` / `NANOGPT_TOPUP_API_KEY` (dedicated top-up creds)
+2. `NANOGPT_BASE_URL` / `NANOGPT_API_KEY` (shared chat creds)
+3. Falls back to `StubPaymentExecutor` if neither is set
+- `NANOGPT_TOPUP_PATH` overrides the HTTP path (default: `/topup`)
+
+**Admin endpoint** `POST /admin/topup/execute-pending`:
+- Auth: `x-admin-api-key` header
+- 404 `no_pending_job` if queue is empty
+- 200 `{ executor, job, attempt, final_status }` on execution
+- `attempt.response_json` always includes `{ http_status, tx_hash, amount_usd, raw }`
+
+**What remains before production-safe use**:
+1. Confirm correct NanoGPT top-up endpoint path (set `NANOGPT_TOPUP_PATH` if different from `/topup`)
+2. Verify NanoGPT API response shape for tx_hash field name
+3. Consider adding a cron trigger for `execute-pending` (currently manual-only)
+
 ## Multi-Language i18n (T012)
 
 Five supported languages: `en`, `zh-TW`, `zh-CN`, `ko`, `ja`.

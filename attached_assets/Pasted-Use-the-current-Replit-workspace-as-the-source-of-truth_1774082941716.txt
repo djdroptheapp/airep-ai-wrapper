@@ -1,0 +1,77 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T013:
+implement the real Nano provider top-up executor for Nexphere.
+
+Before coding, use this local spec as the implementation guide:
+docs/t013-provider-topup-executor-notes.md
+
+Important product and business rules:
+1. do NOT implement per-user provider top-ups
+2. do NOT map one paying user to one NanoGPT recharge
+3. keep the shared provider balance pool model
+4. do NOT turn this into a general payments platform
+5. do NOT refactor chat, UI, i18n, or model settings in this task
+6. focus only on turning the existing top-up orchestration into a real executable Nano top-up flow
+
+Current expected foundation:
+- T009 already created:
+  - provider_balance_snapshots
+  - provider_topup_jobs
+  - provider_topup_attempts
+  - balance-check orchestration
+  - admin balance endpoints
+- T013 should build on top of that, not replace it
+
+Task goals:
+1. implement a real Nano top-up executor
+2. pick up pending top-up jobs
+3. mark jobs as processing / succeeded / failed
+4. write every execution attempt into provider_topup_attempts
+5. preserve duplicate-prevention behavior
+6. keep RevenueCat-triggered balance checks safe and non-blocking
+
+Implementation requirements:
+1. keep an executor interface
+2. replace the stub executor with a real Nano executor implementation
+3. support this V1 execution flow:
+   - find one pending job
+   - mark processing
+   - execute top-up
+   - write attempt row
+   - mark succeeded or failed
+4. add one admin execution endpoint, for example:
+   - POST /admin/topup/execute-pending
+5. do not auto-run endless retries
+6. preserve observability:
+   - tx hash if available
+   - raw response if available
+   - error message if failed
+
+Secrets / config:
+- wire the executor so it can use dedicated Nano top-up env vars
+- do not hardcode secrets
+- if the actual Nano execution provider requires a different naming scheme, adapt cleanly but keep it obvious
+
+Safety rules:
+1. webhook-triggered checks must not crash the RC webhook response
+2. if a pending or processing job already exists, do not create another
+3. if the executor fails, the job must land in failed with a clear reason
+4. keep the V1 scope tight and practical
+
+Verification requirements:
+1. confirm a low balance creates a pending job
+2. confirm execute-pending picks up exactly one pending job
+3. confirm processing -> succeeded path works, or if external execution cannot be fully completed in this environment, show the furthest real verified step
+4. confirm failed path is recorded correctly
+5. confirm duplicate job prevention still works
+6. confirm admin endpoints expose the latest state clearly
+
+At the end show me:
+1. files changed
+2. exact executor interface
+3. exact admin execution endpoint contract
+4. exact job state transitions
+5. how duplicate top-up jobs are prevented
+6. what Nano provider / API / execution path was used
+7. what remains unfinished, if anything, before production-safe use
