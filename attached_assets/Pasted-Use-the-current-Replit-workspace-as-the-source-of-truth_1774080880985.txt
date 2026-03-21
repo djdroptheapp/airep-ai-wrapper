@@ -1,0 +1,74 @@
+Use the current Replit workspace as the source of truth.
+
+We are now doing T011.5:
+fix Nexphere mobile RWD issues.
+
+Important goal:
+The product already has the right core shape.
+Now we need to make the mobile experience feel clean, stable, and intentional.
+
+Known problems already observed:
+1. the header mode switch ("對話 / 腦力激盪") gets squeezed, clipped, or misaligned on narrow screens
+2. the composer area is too crowded on mobile
+3. the bottom row with attachment placeholder, model picker, and send control needs better layout
+4. overall small-screen hierarchy feels cramped and unbalanced
+
+Product rules:
+1. do not redesign the whole product
+2. do not add new features
+3. do not refactor unrelated backend code
+4. keep the current visual direction:
+   - background: #1A1B26
+   - foreground: #FFFFE8
+   - accent: #3D59A1
+5. keep the current premium / minimal direction
+6. mobile-first fixes first, then confirm desktop still looks correct
+
+What to improve:
+1. header layout on small screens
+   - Nexphere wordmark
+   - mode switch
+   - usage badge
+   - settings entry
+   should no longer collide or truncate awkwardly
+2. mode switch
+   - must remain easy to tap
+   - may wrap, scroll horizontally, or reflow if needed
+   - but it must look intentional, not broken
+3. composer layout on mobile
+   - textarea must remain the priority
+   - attachment placeholder, model picker, and send button must not fight for space
+   - if needed, split composer controls into two rows on small screens
+4. message area
+   - keep readable spacing
+   - do not let fixed controls eat too much vertical space
+5. brainstorming blocks
+   - collapsible summaries and synthesis cards must remain readable on narrow screens
+   - avoid awkward padding or overflowing content
+
+Recommended implementation direction:
+- use responsive breakpoints intentionally
+- prefer layout reflow over shrinking everything
+- prefer stacked or wrapped controls over clipped controls
+- keep touch targets comfortable
+- preserve a polished consumer-product feel
+
+Verification requirements:
+1. test at a narrow mobile width
+2. test at a standard desktop width
+3. verify:
+   - header is stable
+   - mode switch is usable
+   - composer is not cramped
+   - model picker still works
+   - attachment placeholder still appears correctly
+   - brainstorm result cards remain readable
+4. make sure no regression was introduced in normal chat mode or brainstorming mode
+
+At the end show me:
+1. files changed
+2. exactly what mobile layout changes were made
+3. how the header behaves now on small screens
+4. how the composer behaves now on small screens
+5. whether desktop layout still looks correct
+6. whether the site is ready for republish after T011.5

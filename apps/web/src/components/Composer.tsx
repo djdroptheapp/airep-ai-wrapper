@@ -9,7 +9,6 @@ function ModelSelector() {
   const enabledModelIds = useSessionStore((s) => s.enabledModelIds);
   const entitlement = useSessionStore((s) => s.entitlement);
   const [open, setOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isFree = (entitlement?.plan_id ?? "free") === "free";
   if (isFree) return null;
@@ -17,9 +16,10 @@ function ModelSelector() {
   const availableModels = models.filter((m) => enabledModelIds.includes(m.id));
   if (availableModels.length <= 1) return null;
 
-  const currentId = selectedModelId && enabledModelIds.includes(selectedModelId)
-    ? selectedModelId
-    : availableModels[0]?.id ?? null;
+  const currentId =
+    selectedModelId && enabledModelIds.includes(selectedModelId)
+      ? selectedModelId
+      : availableModels[0]?.id ?? null;
   const currentModel = availableModels.find((m) => m.id === currentId);
 
   function handleSelect(id: string) {
@@ -28,14 +28,14 @@ function ModelSelector() {
   }
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-nx-bg border border-nx-border text-nx-muted hover:text-nx-fg hover:border-nx-accent/60 transition-colors text-xs"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-nx-bg border border-nx-border text-nx-muted hover:text-nx-fg hover:border-nx-accent/60 transition-colors text-xs min-h-[32px]"
       >
-        <span>{currentModel?.label ?? "選擇模型"}</span>
+        <span className="max-w-[120px] truncate">{currentModel?.label ?? "選擇模型"}</span>
         <svg
-          className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`w-3 h-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -45,12 +45,12 @@ function ModelSelector() {
       </button>
 
       {open && (
-        <div className="absolute bottom-full mb-1.5 left-0 z-20 bg-nx-surface border border-nx-border rounded-xl shadow-lg overflow-hidden min-w-[180px]">
+        <div className="absolute bottom-full mb-1.5 left-0 z-20 bg-nx-surface border border-nx-border rounded-xl shadow-lg overflow-hidden min-w-[180px] max-w-[260px]">
           {availableModels.map((m) => (
             <button
               key={m.id}
               onClick={() => handleSelect(m.id)}
-              className={`w-full text-left px-3 py-2 text-xs transition-colors ${
+              className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
                 m.id === currentId
                   ? "bg-nx-accent/20 text-nx-fg"
                   : "text-nx-muted hover:bg-nx-dim hover:text-nx-fg"
@@ -75,8 +75,10 @@ export default function Composer() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const usageState = useSessionStore((s) => s.usageState);
-  const isFreeQuota = usageState?.messages_quota !== null && usageState?.messages_quota !== undefined;
-  const quotaExhausted = isFreeQuota && (usageState?.messages_used ?? 0) >= (usageState?.messages_quota ?? 5);
+  const isFreeQuota =
+    usageState?.messages_quota !== null && usageState?.messages_quota !== undefined;
+  const quotaExhausted =
+    isFreeQuota && (usageState?.messages_used ?? 0) >= (usageState?.messages_quota ?? 5);
 
   const isDisabled = phase === "streaming" || quotaExhausted;
   const canSend = value.trim().length > 0 && !isDisabled;
@@ -102,12 +104,18 @@ export default function Composer() {
     setValue(e.target.value);
     const el = e.target;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
 
+  const placeholder = quotaExhausted
+    ? "免費額度已用完"
+    : phase === "streaming"
+      ? "思考中…"
+      : "輸入訊息…";
+
   return (
-    <div className="shrink-0 border-t border-nx-border bg-nx-surface px-4 py-3">
-      <div className="flex items-end gap-3 max-w-3xl mx-auto">
+    <div className="shrink-0 border-t border-nx-border bg-nx-surface px-3 sm:px-4 pt-3 pb-3">
+      <div className="flex items-end gap-2.5 max-w-3xl mx-auto">
         <textarea
           ref={textareaRef}
           rows={1}
@@ -115,14 +123,8 @@ export default function Composer() {
           onChange={handleInput}
           onKeyDown={handleKeyDown}
           disabled={isDisabled}
-          placeholder={
-            quotaExhausted
-              ? "免費額度已用完"
-              : phase === "streaming"
-                ? "思考中…"
-                : "輸入訊息（Enter 送出，Shift+Enter 換行）"
-          }
-          className="flex-1 resize-none bg-nx-bg text-nx-fg text-sm placeholder-nx-muted border border-nx-border rounded-xl px-4 py-2.5 outline-none focus:border-nx-accent transition-colors leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px]"
+          placeholder={placeholder}
+          className="flex-1 resize-none bg-nx-bg text-nx-fg text-sm placeholder-nx-muted border border-nx-border rounded-xl px-3.5 py-2.5 outline-none focus:border-nx-accent transition-colors leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px]"
         />
 
         <button
@@ -134,18 +136,23 @@ export default function Composer() {
           {phase === "streaming" ? (
             <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
           ) : (
-            <svg className="w-4 h-4 translate-x-px -translate-y-px" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg
+              className="w-4 h-4 translate-x-px -translate-y-px"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19V5m-7 7l7-7 7 7" />
             </svg>
           )}
         </button>
       </div>
 
-      <div className="flex items-center gap-2 max-w-3xl mx-auto mt-2">
+      <div className="flex items-center gap-2 flex-wrap max-w-3xl mx-auto mt-2">
         <button
           disabled
           title="附件功能即將推出"
-          className="flex items-center gap-1 text-nx-muted/40 text-xs cursor-not-allowed"
+          className="flex items-center gap-1 text-nx-muted/40 text-xs cursor-not-allowed min-h-[28px]"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path

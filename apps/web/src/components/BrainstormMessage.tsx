@@ -21,12 +21,12 @@ function AgentSummaryBlock({ agent }: { agent: BrainstormAgentSummary }) {
     <div className="border border-nx-border/60 rounded-xl overflow-hidden">
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-nx-dim/40 transition-colors"
+        className="w-full flex items-center gap-2.5 px-3 sm:px-3.5 py-2.5 text-left hover:bg-nx-dim/40 transition-colors"
       >
-        <span className="text-nx-accent text-sm">{AGENT_ICONS[agent.agent] ?? "○"}</span>
-        <span className="text-nx-fg text-xs font-semibold flex-1">{agent.label}</span>
+        <span className="text-nx-accent text-sm shrink-0">{AGENT_ICONS[agent.agent] ?? "○"}</span>
+        <span className="text-nx-fg text-xs font-semibold flex-1 min-w-0 truncate">{agent.label}</span>
         <svg
-          className={`w-3.5 h-3.5 text-nx-muted transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+          className={`w-3.5 h-3.5 text-nx-muted shrink-0 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -36,7 +36,7 @@ function AgentSummaryBlock({ agent }: { agent: BrainstormAgentSummary }) {
       </button>
 
       {expanded && (
-        <div className="px-3.5 pb-3 pt-1 border-t border-nx-border/40 space-y-1.5">
+        <div className="px-3 sm:px-3.5 pb-3 pt-1 border-t border-nx-border/40 space-y-1.5">
           {lines.map((line, i) => {
             const isBullet = /^[-•·*]/.test(line.trim());
             const text = isBullet ? line.replace(/^[-•·*]\s*/, "") : line;
@@ -59,33 +59,33 @@ interface BrainstormMessageProps {
 
 export default function BrainstormMessage({ result }: BrainstormMessageProps) {
   return (
-    <div className="max-w-[90%] space-y-3">
+    <div className="w-full sm:max-w-[90%] space-y-3">
       <div className="bg-nx-surface border border-nx-border rounded-2xl overflow-hidden">
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-nx-border bg-nx-dim/30">
-          <div className="w-1.5 h-1.5 rounded-full bg-nx-accent" />
+        <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-nx-border bg-nx-dim/30">
+          <div className="w-1.5 h-1.5 rounded-full bg-nx-accent shrink-0" />
           <span className="text-nx-muted text-[10px] font-bold uppercase tracking-widest">
             腦力激盪分析
           </span>
         </div>
 
-        <div className="px-4 pt-3 pb-1 space-y-2">
+        <div className="px-3 sm:px-4 pt-3 pb-1 space-y-2">
           {result.agents.map((agent) => (
             <AgentSummaryBlock key={agent.agent} agent={agent} />
           ))}
         </div>
 
-        <div className="mx-4 mt-2 mb-3 border border-nx-accent/20 rounded-xl bg-nx-accent/5 px-4 py-3">
+        <div className="mx-3 sm:mx-4 mt-2 mb-3 border border-nx-accent/20 rounded-xl bg-nx-accent/5 px-3 sm:px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-widest text-nx-accent mb-1.5">
             最終分析
           </p>
           <p className="text-nx-fg text-sm leading-relaxed">{result.synthesis}</p>
         </div>
 
-        <div className="mx-4 mb-4">
+        <div className="mx-3 sm:mx-4 mb-4">
           <p className="text-[10px] font-bold uppercase tracking-widest text-nx-muted mb-2">
             行動方案
           </p>
-          <ol className="space-y-1.5">
+          <ol className="space-y-2">
             {result.next_actions.map((action, i) => (
               <li key={i} className="flex gap-2.5 items-start">
                 <span className="shrink-0 w-4 h-4 rounded-full bg-nx-accent/15 text-nx-accent text-[10px] font-bold flex items-center justify-center mt-0.5">
